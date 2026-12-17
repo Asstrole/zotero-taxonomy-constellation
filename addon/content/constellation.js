@@ -1,0 +1,1866 @@
+/* Taxonomy Constellation for Zotero 7+ — Stay-Open Interactive Workspace Controller (MIT) */
+/* global window, document, ResizeObserver */
+"use strict";
+
+window.TaxonomyConstellationUI = (function () {
+  const NS = "http://www.w3.org/1999/xhtml";
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
+  let io = null;
+  let api = null;
+  let Core = null;
+
+  const state = {
+    theme: "dark", // OLED #05070a default
+    mode: "unified", // "objective" | "epoche" | "unified"
+    uvPinned: false,
+    uvShiftHeld: false,
+    corpus: null,
+    offlineGraph: null,
+    activeProfiles: [],
+    layout: null,
+    trackA: null,
+    trackB: null,
+    reviewer2Ai: null,
+    isDemo: false,
+    currentScope: null,
+    recursive: true,
+    clusterFilter: "",
+    slotFilter: "",
+    searchQuery: "",
+    yearBounds: [2015, 2026],
+    yearMax: 2026,
+    edgeFilters: {
+      swanson: true,
+      gap: true,
+      friction: true,
+      drift: true,
+      mavericks: true,
+    },
+    selectedSourceId: null,
+    selectedEdgeId: null,
+    drawerMode: "overview", // "overview" | "edge" | "node" | "serendipity" | "reviewer2" | "drift"
+    serendipityRoll: null,
+    serendipitySeed: 1,
+    serendipityVisited: [],
+    zoom: 1,
+    panX: 0,
+    panY: 0,
+    isPanning: false,
+    dragNodeId: null,
+    dragStart: null,
+    sparkleTaps: [],
+    healthClicks: 0,
+    healthTimer: null,
+  };
+
+  let rootEl = null;
+  let headerEl = null;
+  let scopeSelectEl = null;
+  let recursiveCheckEl = null;
+  let btnTrackA = null;
+  let btnTrackB = null;
+  let btnUnified = null;
+  let uvBtn = null;
+  let themeBtn = null;
+  let healthBadgeEl = null;
+  let milestoneBannerEl = null;
+  let clusterPillsEl = null;
+  let slotPillsEl = null;
+  let edgePillsEl = null;
+  let yearLabelEl = null;
+  let yearInputEl = null;
+  let searchInputEl = null;
+  let stageEl = null;
+  let canvasEl = null;
+  let uvBannerEl = null;
+  let canvasStatusEl = null;
+  let legendBarEl = null;
+  let drawerEl = null;
+  let toastEl = null;
+  let toastTimer = null;
+  let modalEl = null;
+  let resizeObserver = null;
+  let unsubSuite = null;
+  let scopeEntries = [];
+
+  // ── Pure DOM Helpers (Zero innerHTML) ──────────────────────────────────────
+
+  function h(tag, attrs = {}, text = "") {
+    const el = document.createElementNS(NS, tag);
+    if (attrs && typeof attrs === "object") {
+      for (const [k, v] of Object.entries(attrs)) {
+        if (v === undefined || v === null || v === false) continue;
+        if (k === "cls" || k === "class") el.className = String(v);
+        else if (k === "style" && typeof v === "object") {
+          for (const [sk, sv] of Object.entries(v)) el.style[sk] = sv;
+        } else {
+          el.setAttribute(k, String(v));
+        }
+      }
+    }
+    if (text !== "" && text !== undefined && text !== null) {
+      el.textContent = String(text);
+    }
+    return el;
+  }
+
+  function clearEl(el) {
+    while (el && el.firstChild) el.removeChild(el.firstChild);
+  }
+
+  function appendDot(parent, hex) {
+    const norm = Core.validHex(hex, "#64748B");
+    const isWhite = norm === "#FFFFFF" || Core.relativeLuminance(norm) > 0.88;
+    const dot = h("span", { cls: `tct-swatch-dot${isWhite ? " is-white" : ""}` });
+    dot.style.setProperty("--tct-dot-color", norm);
+    parent.appendChild(dot);
+    return dot;
+  }
+
+  function showToast(msg, ms = 3600) {
+    if (!toastEl) return;
+    toastEl.textContent = String(msg || "");
+    toastEl.classList.remove("is-hidden");
+    if (toastTimer) window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => {
+      toastEl?.classList?.add("is-hidden");
+    }, ms);
+  }
+
+  function copyToClipboard(text) {
+    try {
+      const ch = io.Components.classes["@mozilla.org/widget/clipboardhelper;1"].getService(
+        io.Components.interfaces.nsIClipboardHelper
+      );
+      ch.copyString(String(text || ""));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function isUvActive() {
+    return state.uvPinned || state.uvShiftHeld;
+  }
+
+  function closeModal() {
+    if (modalEl && modalEl.parentNode) modalEl.parentNode.removeChild(modalEl);
+    modalEl = null;
+  }
+
+  function openModal(title, builderFn) {
+    closeModal();
+    const backdrop = h("div", { cls: "tct-modal-backdrop" });
+    const card = h("div", { cls: "tct-modal-card" });
+    const head = h("div", { cls: "tct-modal-head" });
+    head.appendChild(h("h3", {}, title));
+    const closeBtn = h("button", { cls: "tct-btn is-sm", type: "button" }, "× Close");
+    closeBtn.addEventListener("click", closeModal);
+    head.appendChild(closeBtn);
+    card.appendChild(head);
+    builderFn(card);
+    backdrop.appendChild(card);
+    backdrop.addEventListener("click", (ev) => {
+      if (ev.target === backdrop) closeModal();
+    });
+    rootEl.appendChild(backdrop);
+    modalEl = backdrop;
+  }
+
+  // ── Lifecycle ──────────────────────────────────────────────────────────────
+
+  function init() {
+    try {
+      io = (window.arguments && window.arguments[0]) || {};
+      api = io.api || io.Zotero?.TaxonomyConstellation?.api || null;
+      Core = io.ConstellationCore || api?.ConstellationCore || null;
+      if (!api || !Core) return;
+
+      rootEl = document.getElementById("tct-root");
+      if (!rootEl) return;
+
+      state.theme = String(api.getPref("canvas.theme", "dark") || "dark") === "light" ? "light" : "dark";
+      state.recursive = api.getPref("recursiveSubcollections", true) !== false;
+      applyTheme(state.theme);
+
+      buildShell();
+      populateScopePicker();
+      bindGlobalKeys();
+
+      unsubSuite = api.onSuiteChange((reason) => {
+        state.activeProfiles = state.isDemo && state.activeProfiles.length
+          ? state.activeProfiles
+          : api.getActiveResearchObjectives();
+        if (reason === "palette-applied" || reason === "palette-synced" || reason === "discipline-pack-applied") {
+          if (state.currentScope && !state.isDemo) {
+            loadScope(state.currentScope, { silent: true });
+            return;
+          }
+        }
+        renderAll();
+      });
+
+      const initial = io.initialScope || { kind: "demo" };
+      loadScope(initial);
+    } catch (e) {
+      io?.Zotero?.logError?.(e);
+    }
+  }
+
+  function cleanup() {
+    try {
+      if (typeof unsubSuite === "function") unsubSuite();
+    } catch (_) {}
+    unsubSuite = null;
+    try {
+      if (resizeObserver) resizeObserver.disconnect();
+    } catch (_) {}
+    resizeObserver = null;
+    window.removeEventListener("keydown", onWindowKeyDown);
+    window.removeEventListener("keyup", onWindowKeyUp);
+    window.removeEventListener("blur", onWindowBlur);
+  }
+
+  function applyTheme(theme) {
+    state.theme = theme === "light" ? "light" : "dark";
+    if (rootEl) rootEl.setAttribute("data-theme", state.theme);
+    const winEl = document.documentElement;
+    if (winEl) {
+      winEl.style.background = state.theme === "dark" ? "#05070a" : "#f7f6f1";
+      winEl.style.colorScheme = state.theme;
+    }
+    if (themeBtn) {
+      themeBtn.textContent = state.theme === "dark" ? "☀️ Light" : "🌙 OLED Dark";
+    }
+    api?.setPref?.("canvas.theme", state.theme);
+  }
+
+  // ── Keyboard Shortcuts (Shift UV Blacklight, Alt+Shift+E Atelier, Escape) ──
+
+  function onWindowKeyDown(ev) {
+    if (ev.key === "Escape" && modalEl) {
+      closeModal();
+      return;
+    }
+    if (ev.altKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && String(ev.key || "").toUpperCase() === "E") {
+      api.unlockAtelierThemes({ win: window, silent: false });
+      triggerHeaderShimmer();
+      showToast("✨ Epoché! 4 Atelier Collector Mural Themes unlocked across suite!");
+      return;
+    }
+    if (ev.key === "Shift" && !state.uvShiftHeld) {
+      state.uvShiftHeld = true;
+      updateUvUi();
+      drawCanvas();
+    }
+  }
+
+  function onWindowKeyUp(ev) {
+    if (ev.key === "Shift" && state.uvShiftHeld) {
+      state.uvShiftHeld = false;
+      updateUvUi();
+      drawCanvas();
+    }
+  }
+
+  function onWindowBlur() {
+    if (state.uvShiftHeld) {
+      state.uvShiftHeld = false;
+      updateUvUi();
+      drawCanvas();
+    }
+  }
+
+  function bindGlobalKeys() {
+    window.addEventListener("keydown", onWindowKeyDown);
+    window.addEventListener("keyup", onWindowKeyUp);
+    window.addEventListener("blur", onWindowBlur);
+  }
+
+  function triggerHeaderShimmer() {
+    if (!headerEl) return;
+    headerEl.classList.remove("is-prismatic-shimmer");
+    void headerEl.offsetWidth;
+    headerEl.classList.add("is-prismatic-shimmer");
+  }
+
+  function recordSparkleTap() {
+    const now = Date.now();
+    state.sparkleTaps = state.sparkleTaps.filter((t) => now - t < 2400);
+    state.sparkleTaps.push(now);
+    if (state.sparkleTaps.length >= 5) {
+      state.sparkleTaps = [];
+      api.unlockAtelierThemes({ win: window, silent: false });
+      triggerHeaderShimmer();
+      showToast("✨ Epoché! 4 Atelier Collector Mural Themes unlocked (Cyanotype · Parchment · Bauhaus · Synthwave)");
+    } else {
+      const rem = 5 - state.sparkleTaps.length;
+      showToast(
+        api.isAtelierUnlocked()
+          ? `✨ Atelier Studio active (${rem} more for shimmer)`
+          : `✨ Atelier Studio (${rem} more quick tap${rem === 1 ? "" : "s"} or Alt+Shift+E)`
+      );
+    }
+  }
+
+  // ── UI Shell Construction ──────────────────────────────────────────────────
+
+  function buildShell() {
+    clearEl(rootEl);
+
+    // 1. Top Toolbar
+    headerEl = h("div", { cls: "tct-header" });
+    const leftGrp = h("div", { cls: "tct-row" });
+
+    scopeSelectEl = h("select", { id: "tct-scope-select", cls: "tct-select", title: "Choose Zotero corpus scope" });
+    scopeSelectEl.addEventListener("change", () => {
+      const picked = scopeEntries.find((e) => e.id === scopeSelectEl.value);
+      if (picked) {
+        const sc = Object.assign({}, picked.scope);
+        if (sc.kind === "collection") sc.recursive = state.recursive;
+        loadScope(sc);
+      }
+    });
+    leftGrp.appendChild(scopeSelectEl);
+
+    const recLbl = h("label", { cls: "tct-check-inline", title: "Include subcollections when harvesting a Zotero Collection" });
+    recursiveCheckEl = h("input", { id: "tct-recursive-cb", type: "checkbox" });
+    recursiveCheckEl.checked = state.recursive;
+    recursiveCheckEl.addEventListener("change", () => {
+      state.recursive = Boolean(recursiveCheckEl.checked);
+      api.setPref("recursiveSubcollections", state.recursive);
+      if (state.currentScope && state.currentScope.kind === "collection") {
+        loadScope(Object.assign({}, state.currentScope, { recursive: state.recursive }));
+      }
+    });
+    recLbl.appendChild(recursiveCheckEl);
+    recLbl.appendChild(document.createTextNode("Subcollections"));
+    leftGrp.appendChild(recLbl);
+
+    const reBtn = h("button", { id: "tct-reanalyze-btn", cls: "tct-btn", type: "button", title: "Re-harvest and re-analyze active scope offline" }, "🔄 Re-Analyze");
+    reBtn.addEventListener("click", () => {
+      populateScopePicker(scopeSelectEl.value);
+      if (state.currentScope) loadScope(Object.assign({}, state.currentScope, { recursive: state.recursive }));
+    });
+    leftGrp.appendChild(reBtn);
+
+    // Dual-Track + Unified Switcher
+    const seg = h("div", { cls: "tct-segmented" });
+    btnTrackA = h("button", { id: "tct-track-a", cls: "tct-seg-btn", type: "button", title: "Track A: Objective-Guided alignment against armed Research Objectives" }, "🎯 Track A");
+    btnTrackB = h("button", { id: "tct-track-b", cls: "tct-seg-btn", type: "button", title: "Track B: Epoché (Objective-Free Blind Spots & Uncited Lines)" }, "🔭 Epoché");
+    btnUnified = h("button", { id: "tct-track-unified", cls: "tct-seg-btn is-active", type: "button", title: "Unified view showing both Track A objectives and Track B blind spots" }, "🌌 Unified");
+    btnTrackA.addEventListener("click", () => setMode("objective"));
+    btnTrackB.addEventListener("click", () => setMode("epoche"));
+    btnUnified.addEventListener("click", () => setMode("unified"));
+    seg.appendChild(btnTrackA);
+    seg.appendChild(btnTrackB);
+    seg.appendChild(btnUnified);
+    leftGrp.appendChild(seg);
+
+    uvBtn = h("button", { id: "tct-uv-btn", cls: "tct-btn", type: "button", title: "UV Blacklight (or hold Shift): dims routine citations so Swanson bridges, Gap→Finding arcs & Friction glow" }, "🔦 UV Blacklight");
+    uvBtn.addEventListener("click", () => {
+      state.uvPinned = !state.uvPinned;
+      updateUvUi();
+      drawCanvas();
+    });
+    leftGrp.appendChild(uvBtn);
+
+    headerEl.appendChild(leftGrp);
+
+    const rightGrp = h("div", { cls: "tct-row" });
+
+    const diceBtn = h("button", { id: "tct-dice-btn", cls: "tct-btn", type: "button", title: "Serendipity Dice: forced cross-cluster collision with 1-click Zotero hypothesis note logging" }, "🎲 Serendipity Dice");
+    diceBtn.addEventListener("click", triggerSerendipityDice);
+    rightGrp.appendChild(diceBtn);
+
+    const rev2Btn = h("button", { id: "tct-rev2-btn", cls: "tct-btn", type: "button", title: "Reviewer #2: deterministic 6-metric audit + optional hostile referee AI Q&A" }, "🦉 Reviewer #2");
+    rev2Btn.addEventListener("click", () => {
+      state.drawerMode = "reviewer2";
+      renderDrawer();
+    });
+    rightGrp.appendChild(rev2Btn);
+
+    const aiBtn = h("button", { id: "tct-ai-btn", cls: "tct-btn", type: "button", title: "Optional grounded AI synthesis (Gemini / Claude / Local Ollama)" }, "✨ AI Synthesis");
+    aiBtn.addEventListener("click", openConfirmAiModal);
+    rightGrp.appendChild(aiBtn);
+
+    const ccBtn = h("button", { id: "tct-cc-btn", cls: "tct-btn", type: "button", title: "Open Zotero Researcher Suite Command Center" }, "🎛️ Command Center");
+    ccBtn.addEventListener("click", () => api.openCommandCenter("objectives", window));
+    rightGrp.appendChild(ccBtn);
+
+    const presetsBtn = h("button", { id: "tct-presets-btn", cls: "tct-btn", type: "button", title: "Browse 5 Curated Discipline Methodology Presets" }, "📚 Presets");
+    presetsBtn.addEventListener("click", openDisciplinePresetsModal);
+    rightGrp.appendChild(presetsBtn);
+
+    const sparkleBtn = h("button", { id: "tct-sparkle-btn", cls: "tct-btn is-sm", type: "button", title: "Atelier Studio (rapid-click 5× or press Alt+Shift+E to unlock 4 Collector Mural Themes)" }, "✨");
+    sparkleBtn.addEventListener("click", recordSparkleTap);
+    rightGrp.appendChild(sparkleBtn);
+
+    themeBtn = h("button", { id: "tct-theme-btn", cls: "tct-btn is-sm", type: "button", title: "Toggle OLED Near-Black (#05070a) and Light Paper Canvas" }, state.theme === "dark" ? "☀️ Light" : "🌙 OLED Dark");
+    themeBtn.addEventListener("click", () => {
+      applyTheme(state.theme === "dark" ? "light" : "dark");
+      drawCanvas();
+    });
+    rightGrp.appendChild(themeBtn);
+
+    const expBtn = h("button", { id: "tct-export-btn", cls: "tct-btn is-primary", type: "button", title: "Export Panoramic SVG/PDF Mural, OLED Advisor Brief, Zotero Note, CSV, Markdown, or Excalidraw" }, "📦 Export…");
+    expBtn.addEventListener("click", openExportModal);
+    rightGrp.appendChild(expBtn);
+
+    healthBadgeEl = h("span", { id: "tct-health-badge", cls: "tct-pill is-good", title: "Corpus health (triple-click for Reviewer #2)" }, "✅ Ready");
+    healthBadgeEl.style.cursor = "pointer";
+    healthBadgeEl.addEventListener("click", () => {
+      state.healthClicks++;
+      if (state.healthTimer) window.clearTimeout(state.healthTimer);
+      state.healthTimer = window.setTimeout(() => { state.healthClicks = 0; }, 650);
+      if (state.healthClicks >= 3) {
+        state.healthClicks = 0;
+        state.drawerMode = "reviewer2";
+        renderDrawer();
+      }
+    });
+    rightGrp.appendChild(healthBadgeEl);
+
+    headerEl.appendChild(rightGrp);
+    rootEl.appendChild(headerEl);
+
+    // 2. Swanson Milestone Shimmer Banner
+    milestoneBannerEl = h("div", { id: "tct-milestone-banner", cls: "tct-milestone-banner is-hidden" });
+    rootEl.appendChild(milestoneBannerEl);
+
+    // 3. Filter Rail (Clusters, 9 True-Color Slots, Edge-Type Toggles, Year Scrubber, Search)
+    const rail = h("div", { cls: "tct-filter-rail" });
+    const row1 = h("div", { cls: "tct-filter-row" });
+    clusterPillsEl = h("div", { id: "tct-cluster-pills", cls: "tct-pills-wrap" });
+    edgePillsEl = h("div", { id: "tct-edge-pills", cls: "tct-pills-wrap" });
+    row1.appendChild(clusterPillsEl);
+    row1.appendChild(edgePillsEl);
+    rail.appendChild(row1);
+
+    const row2 = h("div", { cls: "tct-filter-row" });
+    slotPillsEl = h("div", { id: "tct-slot-pills", cls: "tct-pills-wrap" });
+    const rightControls = h("div", { cls: "tct-row" });
+    const scrub = h("div", { cls: "tct-scrubber-wrap" });
+    yearLabelEl = h("span", { id: "tct-year-label" }, "Year: All");
+    yearInputEl = h("input", { id: "tct-year-input", type: "range", cls: "tct-scrubber-input", title: "Filter papers published on or before selected year" });
+    yearInputEl.addEventListener("input", () => {
+      state.yearMax = Number(yearInputEl.value);
+      yearLabelEl.textContent = `≤ ${state.yearMax}`;
+      drawCanvas();
+    });
+    scrub.appendChild(yearLabelEl);
+    scrub.appendChild(yearInputEl);
+    rightControls.appendChild(scrub);
+
+    searchInputEl = h("input", { id: "tct-search-input", type: "search", cls: "tct-input tct-search-input", placeholder: "Search quotes, authors, concepts…" });
+    searchInputEl.addEventListener("input", () => {
+      state.searchQuery = String(searchInputEl.value || "").trim().toLowerCase();
+      drawCanvas();
+      if (state.drawerMode === "overview") renderDrawer();
+    });
+    rightControls.appendChild(searchInputEl);
+    row2.appendChild(slotPillsEl);
+    row2.appendChild(rightControls);
+    rail.appendChild(row2);
+    rootEl.appendChild(rail);
+
+    // 4. Split-Pane Body: Interactive Canvas + Dual-Quote Provenance Drawer
+    const body = h("div", { cls: "tct-body" });
+    const canvasPane = h("div", { cls: "tct-canvas-pane" });
+    stageEl = h("div", { cls: "tct-canvas-stage" });
+    canvasEl = h("canvas", { id: "tct-canvas", cls: "tct-canvas" });
+    uvBannerEl = h("div", { id: "tct-uv-banner", cls: "tct-uv-banner is-hidden" }, "🔦 UV Blacklight Active: Uncited Swanson Bridges, Gap→Finding & Friction Illuminated");
+    canvasStatusEl = h("div", { id: "tct-canvas-status", cls: "tct-canvas-status" }, "Click any glowing arc or paper ring · Hold Shift for UV Blacklight");
+
+    const zoomBar = h("div", { cls: "tct-canvas-zoom" });
+    const zIn = h("button", { cls: "tct-btn is-sm", type: "button", title: "Zoom in" }, "+");
+    const zOut = h("button", { cls: "tct-btn is-sm", type: "button", title: "Zoom out" }, "−");
+    const zFit = h("button", { cls: "tct-btn is-sm", type: "button", title: "Fit graph" }, "Fit");
+    zIn.addEventListener("click", () => { state.zoom = Math.min(3.5, state.zoom * 1.2); drawCanvas(); });
+    zOut.addEventListener("click", () => { state.zoom = Math.max(0.35, state.zoom / 1.2); drawCanvas(); });
+    zFit.addEventListener("click", () => { state.zoom = 1; state.panX = 0; state.panY = 0; drawCanvas(); });
+    zoomBar.appendChild(zIn);
+    zoomBar.appendChild(zOut);
+    zoomBar.appendChild(zFit);
+
+    stageEl.appendChild(canvasEl);
+    stageEl.appendChild(uvBannerEl);
+    stageEl.appendChild(canvasStatusEl);
+    stageEl.appendChild(zoomBar);
+    canvasPane.appendChild(stageEl);
+
+    legendBarEl = h("div", { id: "tct-legend-bar", cls: "tct-legend-bar" });
+    canvasPane.appendChild(legendBarEl);
+
+    drawerEl = h("div", { id: "tct-drawer", cls: "tct-drawer" });
+
+    body.appendChild(canvasPane);
+    body.appendChild(drawerEl);
+    rootEl.appendChild(body);
+
+    toastEl = h("div", { id: "tct-toast", cls: "tct-status-toast is-hidden" });
+    rootEl.appendChild(toastEl);
+
+    bindCanvasEvents();
+    if (typeof ResizeObserver === "function") {
+      resizeObserver = new ResizeObserver(() => drawCanvas());
+      resizeObserver.observe(stageEl);
+    }
+  }
+
+  function populateScopePicker(preserveValue = "") {
+    if (!scopeSelectEl) return;
+    clearEl(scopeSelectEl);
+    scopeEntries = [];
+
+    const addEntry = (id, label, scope) => {
+      scopeEntries.push({ id, label, scope });
+      const opt = h("option", { value: id }, label);
+      scopeSelectEl.appendChild(opt);
+    };
+
+    addEntry("demo", "🧪 60-Second CC-BY Demo Corpus (8 Papers)", { kind: "demo" });
+    addEntry("selected", "☑️ Currently Selected Zotero Items", { kind: "selected" });
+    addEntry("library", "🌍 Active Library Subset (Coded Works)", { kind: "library" });
+
+    const cols = api.listCollections() || [];
+    for (const c of cols) {
+      addEntry(`col:${c.id}`, `📁 Collection: ${c.name}`, { kind: "collection", collectionID: c.id, recursive: state.recursive });
+    }
+    const searches = api.listSavedSearches() || [];
+    for (const s of searches) {
+      addEntry(`search:${s.id}`, `🔎 Saved Search: ${s.name}`, { kind: "saved-search", searchID: s.id });
+    }
+
+    if (preserveValue && scopeEntries.some((e) => e.id === preserveValue)) {
+      scopeSelectEl.value = preserveValue;
+    }
+  }
+
+  function syncScopeDropdownSelection(scope) {
+    if (!scopeSelectEl || !scope) return;
+    if (scope.kind === "demo") scopeSelectEl.value = "demo";
+    else if (scope.kind === "items" || scope.kind === "selected") scopeSelectEl.value = "selected";
+    else if (scope.kind === "library") scopeSelectEl.value = "library";
+    else if (scope.kind === "collection") {
+      const cid = scope.collection?.id ?? scope.collectionID;
+      const targetId = `col:${cid}`;
+      if (!scopeEntries.some((e) => e.id === targetId)) populateScopePicker();
+      if (scopeEntries.some((e) => e.id === targetId)) scopeSelectEl.value = targetId;
+    } else if (scope.kind === "saved-search") {
+      const sid = scope.search?.id ?? scope.searchID;
+      const targetId = `search:${sid}`;
+      if (scopeEntries.some((e) => e.id === targetId)) scopeSelectEl.value = targetId;
+    }
+  }
+
+  // ── Scope Loading & Offline Analysis ───────────────────────────────────────
+
+  async function loadScope(scope, { silent = false } = {}) {
+    try {
+      state.currentScope = scope;
+      syncScopeDropdownSelection(scope);
+      if (canvasStatusEl) canvasStatusEl.textContent = "Harvesting Zotero corpus & running offline discovery…";
+
+      const bundle = await api.harvestScope(scope);
+      state.corpus = bundle.corpus;
+      state.offlineGraph = bundle.offlineGraph;
+      state.activeProfiles = bundle.activeProfiles || [];
+      state.isDemo = Boolean(bundle.isDemo);
+      state.trackA = null;
+      state.trackB = null;
+      state.reviewer2Ai = null;
+      state.selectedEdgeId = null;
+      state.selectedSourceId = null;
+      state.serendipityRoll = null;
+      state.serendipityVisited = [];
+      state.clusterFilter = "";
+      state.slotFilter = "";
+      state.drawerMode = "overview";
+      state.zoom = 1;
+      state.panX = 0;
+      state.panY = 0;
+
+      const yrs = (state.corpus.sources || []).map((s) => s.year).filter((y) => Number.isInteger(y));
+      const minY = yrs.length ? Math.min(...yrs) : 2020;
+      const maxY = yrs.length ? Math.max(...yrs) : new Date().getFullYear();
+      state.yearBounds = [minY, maxY];
+      state.yearMax = maxY;
+
+      state.layout = Core.computeConstellationLayout(state.corpus, state.offlineGraph, { width: 960, height: 600 });
+      renderAll();
+
+      if (!state.isDemo && (state.offlineGraph?.swansonBridges || []).length > 0) {
+        const aphorism = api.checkAndRecordSwansonMilestone();
+        if (aphorism) {
+          triggerMilestoneBannerShimmer(aphorism);
+          api.playStudioFocusChime({ win: window });
+        }
+      }
+
+      if (!silent) {
+        showToast(
+          `Constellation ready: ${state.corpus.sources.length} works · ${state.corpus.atoms.length} verbatim atoms · ${state.offlineGraph.communities.length} clusters`
+        );
+      }
+      return bundle;
+    } catch (e) {
+      io?.Zotero?.logError?.(e);
+      showToast(`Harvest error: ${e.message || e}`, 5000);
+      return null;
+    }
+  }
+
+  function triggerMilestoneBannerShimmer(aphorismText) {
+    if (!milestoneBannerEl || !aphorismText) return;
+    clearEl(milestoneBannerEl);
+    milestoneBannerEl.classList.remove("is-hidden");
+
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 360 40");
+    svg.setAttribute("preserveAspectRatio", "none");
+    svg.setAttribute("class", "tct-milestone-svg");
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", "M 12 30 L 76 10 L 152 26 L 234 9 L 310 24 L 348 12");
+    path.setAttribute("class", "tct-milestone-path");
+    svg.appendChild(path);
+    for (const [cx, cy] of [[12, 30], [76, 10], [152, 26], [234, 9], [310, 24], [348, 12]]) {
+      const c = document.createElementNS(SVG_NS, "circle");
+      c.setAttribute("cx", String(cx));
+      c.setAttribute("cy", String(cy));
+      c.setAttribute("r", "2.4");
+      c.setAttribute("class", "tct-milestone-star");
+      svg.appendChild(c);
+    }
+    milestoneBannerEl.appendChild(svg);
+
+    milestoneBannerEl.appendChild(h("span", { cls: "tct-milestone-text" }, `✦ ${aphorismText}`));
+    const dis = h("button", { cls: "tct-btn is-sm", type: "button" }, "×");
+    dis.style.position = "relative";
+    dis.style.zIndex = "2";
+    dis.addEventListener("click", () => milestoneBannerEl.classList.add("is-hidden"));
+    milestoneBannerEl.appendChild(dis);
+  }
+
+  function setMode(mode) {
+    state.mode = mode === "objective" || mode === "epoche" ? mode : "unified";
+    btnTrackA?.classList?.toggle("is-active", state.mode === "objective");
+    btnTrackB?.classList?.toggle("is-active", state.mode === "epoche");
+    btnUnified?.classList?.toggle("is-active", state.mode === "unified");
+    drawCanvas();
+    renderDrawer();
+  }
+
+  function updateUvUi() {
+    const active = isUvActive();
+    uvBtn?.classList?.toggle("is-uv-on", active);
+    uvBannerEl?.classList?.toggle("is-hidden", !active);
+  }
+
+  // ── Filter Rail Rendering ──────────────────────────────────────────────────
+
+  function renderAll() {
+    const c = state.corpus;
+    const g = state.offlineGraph;
+    if (!c || !g) return;
+
+    if (healthBadgeEl) {
+      const r2 = g.reviewer2;
+      healthBadgeEl.className = `tct-pill ${r2?.fatalCount ? "is-fatal" : r2?.vulnerableCount ? "is-warn" : "is-good"}`;
+      healthBadgeEl.textContent = r2?.fatalCount
+        ? `⚠️ ${r2.fatalCount} Fatal Critique${r2.fatalCount === 1 ? "" : "s"}`
+        : `✅ ${c.sources.length} Works · ${c.atoms.length} Atoms`;
+    }
+
+    if (yearInputEl) {
+      yearInputEl.min = String(state.yearBounds[0]);
+      yearInputEl.max = String(state.yearBounds[1]);
+      yearInputEl.value = String(state.yearMax);
+    }
+    if (yearLabelEl) yearLabelEl.textContent = `≤ ${state.yearMax}`;
+
+    renderClusterPills();
+    renderEdgeTypePills();
+    renderSlotPills();
+    renderLegendBar();
+    updateUvUi();
+    drawCanvas();
+    renderDrawer();
+  }
+
+  function renderClusterPills() {
+    if (!clusterPillsEl || !state.offlineGraph) return;
+    clearEl(clusterPillsEl);
+    const palette = ["#38BDF8", "#34D399", "#C084FC", "#FBBF24", "#FB7185", "#2DD4BF"];
+
+    const allBtn = h("button", { cls: `tct-chip${!state.clusterFilter ? " is-active" : ""}`, type: "button" }, "All Clusters");
+    allBtn.addEventListener("click", () => { state.clusterFilter = ""; renderClusterPills(); drawCanvas(); });
+    clusterPillsEl.appendChild(allBtn);
+
+    (state.offlineGraph.communities || []).forEach((comm, idx) => {
+      const btn = h("button", { cls: `tct-chip${state.clusterFilter === comm.clusterId ? " is-active" : ""}`, type: "button" });
+      appendDot(btn, palette[idx % palette.length]);
+      btn.appendChild(document.createTextNode(`${comm.label.slice(0, 22)} (${(comm.memberIds || []).length})`));
+      btn.addEventListener("click", () => {
+        state.clusterFilter = state.clusterFilter === comm.clusterId ? "" : comm.clusterId;
+        renderClusterPills();
+        drawCanvas();
+      });
+      clusterPillsEl.appendChild(btn);
+    });
+  }
+
+  function renderEdgeTypePills() {
+    if (!edgePillsEl || !state.offlineGraph) return;
+    clearEl(edgePillsEl);
+    const g = state.offlineGraph;
+    const defs = [
+      { key: "swanson", hex: "#FFD400", label: `Swanson (${(g.swansonBridges || []).length})` },
+      { key: "gap", hex: "#E56EEE", label: `Gap→Finding (${(g.gapMatches || []).filter((x) => x.status !== "persistent-open-frontier").length})` },
+      { key: "friction", hex: "#F19837", label: `Friction (${(g.frictionCandidates || []).length})` },
+      { key: "drift", hex: "#2EA8E5", label: `Drift (${(g.chronologicalDrift?.eras || []).length} eras)` },
+      { key: "mavericks", hex: "#A855F7", label: `Mavericks (${(g.mavericks || []).length})` },
+    ];
+    for (const d of defs) {
+      const on = Boolean(state.edgeFilters[d.key]);
+      const btn = h("button", {
+        cls: `tct-chip${on ? " is-active" : " is-edge-off"}`,
+        type: "button",
+        title: d.key === "drift" ? "Toggle Chronological Drift view" : `Toggle ${d.label} visibility on canvas`,
+      });
+      appendDot(btn, d.hex);
+      btn.appendChild(document.createTextNode(d.label));
+      btn.addEventListener("click", () => {
+        if (d.key === "drift") {
+          state.drawerMode = state.drawerMode === "drift" ? "overview" : "drift";
+          renderDrawer();
+          return;
+        }
+        state.edgeFilters[d.key] = !state.edgeFilters[d.key];
+        renderEdgeTypePills();
+        drawCanvas();
+      });
+      edgePillsEl.appendChild(btn);
+    }
+  }
+
+  function renderSlotPills() {
+    if (!slotPillsEl || !state.corpus) return;
+    clearEl(slotPillsEl);
+    const slots = (state.corpus.taxonomy && state.corpus.taxonomy.slots) || Core.DEFAULT_SLOTS;
+
+    const allBtn = h("button", { cls: `tct-chip${!state.slotFilter ? " is-active" : ""}`, type: "button" }, "All Slots");
+    allBtn.addEventListener("click", () => { state.slotFilter = ""; renderSlotPills(); drawCanvas(); });
+    slotPillsEl.appendChild(allBtn);
+
+    for (const sl of slots) {
+      const cnt = (state.corpus.atoms || []).filter((a) => String(a.slotNum) === String(sl.num)).length;
+      if (!cnt && sl.enabled === false) continue;
+      const btn = h("button", {
+        cls: `tct-chip${state.slotFilter === String(sl.num) ? " is-active" : ""}`,
+        type: "button",
+        title: `Slot ${sl.num} (${sl.hex}): ${sl.label || sl.name}`,
+      });
+      appendDot(btn, sl.hex);
+      btn.appendChild(document.createTextNode(`${sl.name} (${cnt})`));
+      btn.addEventListener("click", () => {
+        state.slotFilter = state.slotFilter === String(sl.num) ? "" : String(sl.num);
+        renderSlotPills();
+        drawCanvas();
+      });
+      slotPillsEl.appendChild(btn);
+    }
+  }
+
+  function renderLegendBar() {
+    if (!legendBarEl || !state.offlineGraph) return;
+    clearEl(legendBarEl);
+    const left = h("div", { cls: "tct-legend-items" });
+    for (const [hex, lbl] of [
+      ["#5FB236", "Converges"],
+      ["#F19837", "Dialectical Friction"],
+      ["#E56EEE", "Gap→Finding"],
+      ["#FFD400", "Swanson A→B→C"],
+      ["#A855F7", "Maverick Orbit"],
+    ]) {
+      const item = h("span", { cls: "tct-legend-item" });
+      appendDot(item, hex);
+      item.appendChild(document.createTextNode(lbl));
+      left.appendChild(item);
+    }
+    legendBarEl.appendChild(left);
+    legendBarEl.appendChild(
+      h("span", {}, `${state.offlineGraph.communities.length} Clusters · Q=${state.offlineGraph.modularity} · 100% Offline Discovery · Hold Shift for UV`)
+    );
+  }
+
+  // ── Canvas Pan/Zoom Rendering & Hit-Testing ────────────────────────────────
+
+  function getVisibleEdges() {
+    const g = state.offlineGraph;
+    if (!g) return [];
+    return (g.discoveryEdges || []).filter((e) => {
+      if (state.mode !== "unified" && Array.isArray(e.tracks) && !e.tracks.includes(state.mode)) return false;
+      if (e.kind === "swanson-abc" && !state.edgeFilters.swanson) return false;
+      if ((e.kind === "gap-resolved" || e.kind === "gap-partial") && !state.edgeFilters.gap) return false;
+      if ((e.kind === "contradicts" || e.kind === "friction") && !state.edgeFilters.friction) return false;
+      return true;
+    });
+  }
+
+  function getCanvasMetrics() {
+    const rect = canvasEl?.getBoundingClientRect ? canvasEl.getBoundingClientRect() : { width: 960, height: 600 };
+    const cssW = Math.max(320, Math.round(rect.width || 960));
+    const cssH = Math.max(240, Math.round(rect.height || 600));
+    const layout = state.layout || { width: 960, height: 600, nodes: [], clusters: [] };
+    const fitScale = Math.min(cssW / layout.width, cssH / layout.height) * 0.94;
+    const scale = fitScale * state.zoom;
+    const offX = cssW / 2 - (layout.width / 2) * scale + state.panX;
+    const offY = cssH / 2 - (layout.height / 2) * scale + state.panY;
+    return { cssW, cssH, scale, offX, offY };
+  }
+
+  function worldToScreen(wx, wy, m) {
+    return [wx * m.scale + m.offX, wy * m.scale + m.offY];
+  }
+
+  function screenToWorld(sx, sy, m) {
+    return [(sx - m.offX) / m.scale, (sy - m.offY) / m.scale];
+  }
+
+  function sourceMatchesFilter(s) {
+    if (!s) return false;
+    if (state.yearMax != null && s.year != null && s.year > state.yearMax) return false;
+    if (state.clusterFilter && state.offlineGraph?.nodeToCluster?.[s.sourceId] !== state.clusterFilter) return false;
+    if (state.slotFilter && !((s.slotCounts && s.slotCounts[state.slotFilter]) > 0)) return false;
+    if (state.searchQuery) {
+      const q = state.searchQuery;
+      const hay = `${s.displayAuthorYear} ${s.title} ${s.citekey || ""}`.toLowerCase();
+      if (!hay.includes(q)) {
+        const hasAtomHit = (state.corpus?.atoms || []).some(
+          (a) => a.sourceId === s.sourceId && String(a.verbatimQuote || "").toLowerCase().includes(q)
+        );
+        if (!hasAtomHit) return false;
+      }
+    }
+    return true;
+  }
+
+  function drawCanvas() {
+    if (!canvasEl || typeof canvasEl.getContext !== "function" || !state.corpus || !state.layout) return;
+    const ctx = canvasEl.getContext("2d");
+    if (!ctx) return;
+
+    const m = getCanvasMetrics();
+    const dpr = window.devicePixelRatio || 1;
+    canvasEl.width = Math.round(m.cssW * dpr);
+    canvasEl.height = Math.round(m.cssH * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const isDark = state.theme === "dark";
+    const bg = isDark ? "#05070a" : "#f7f6f1";
+    const cardFill = isDark ? "#111724" : "#ffffff";
+    const fgText = isDark ? "#e2e8f0" : "#0f172a";
+    const mutedText = isDark ? "#8c98ad" : "#475569";
+    const uv = isUvActive();
+
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, m.cssW, m.cssH);
+
+    if (uv) {
+      const grad = ctx.createRadialGradient(m.cssW / 2, m.cssH / 2, 30, m.cssW / 2, m.cssH / 2, Math.max(m.cssW, m.cssH) * 0.72);
+      grad.addColorStop(0, isDark ? "rgba(124, 58, 237, 0.20)" : "rgba(124, 58, 237, 0.10)");
+      grad.addColorStop(1, "rgba(124, 58, 237, 0.01)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, m.cssW, m.cssH);
+    }
+
+    const { corpus, layout } = state;
+    const slots = (corpus.taxonomy && corpus.taxonomy.slots) || Core.DEFAULT_SLOTS;
+    const srcById = new Map((corpus.sources || []).map((s) => [s.sourceId, s]));
+    const nodeById = new Map((layout.nodes || []).map((n) => [n.sourceId, n]));
+    const clusterColors = ["#38BDF8", "#34D399", "#C084FC", "#FBBF24", "#FB7185", "#2DD4BF"];
+
+    if (!layout.nodes.length) {
+      ctx.fillStyle = mutedText;
+      ctx.font = "600 14px Inter, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("No coded passages harvested in this scope yet. Try the 60-Second Demo Corpus or select papers with PDF highlights.", m.cssW / 2, m.cssH / 2);
+      return;
+    }
+
+    const objHitSet = new Set();
+    if (state.mode !== "epoche") {
+      for (const a of corpus.atoms || []) {
+        if (a.objectiveLinks && a.objectiveLinks.length) objHitSet.add(a.sourceId);
+      }
+      for (const cell of state.trackA?.evidenceMatrix || []) objHitSet.add(cell.sourceId);
+    }
+
+    // 1. Cluster Aura Hulls
+    for (const c of layout.clusters || []) {
+      const [sx, sy] = worldToScreen(c.x, c.y, m);
+      const col = clusterColors[c.index % clusterColors.length];
+      const dimmed = state.clusterFilter && state.clusterFilter !== c.clusterId;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(sx, sy, Math.max(38, c.radius * m.scale), 0, Math.PI * 2);
+      ctx.fillStyle = isDark ? "rgba(46, 168, 229, 0.04)" : "rgba(37, 99, 235, 0.04)";
+      ctx.fill();
+      ctx.setLineDash([4, 5]);
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = dimmed ? 0.08 : uv ? 0.12 : 0.28;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.globalAlpha = dimmed ? 0.18 : uv ? 0.34 : 0.78;
+      ctx.fillStyle = mutedText;
+      ctx.font = "600 11px Inter, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(String(c.label || "").slice(0, 38), sx, sy - Math.max(38, c.radius * m.scale) - 6);
+      ctx.restore();
+    }
+
+    // 2. Curved Discovery Edges
+    const edges = getVisibleEdges();
+    for (const e of edges) {
+      const nA = nodeById.get(e.sourceA);
+      const nB = nodeById.get(e.sourceB);
+      if (!nA || !nB) continue;
+      const visA = sourceMatchesFilter(srcById.get(e.sourceA));
+      const visB = sourceMatchesFilter(srcById.get(e.sourceB));
+      const gram = Core.EDGE_VISUAL_GRAMMAR[e.kind] || Core.EDGE_VISUAL_GRAMMAR.converges;
+      const selected = state.selectedEdgeId === e.edgeId;
+
+      const [x1, y1] = worldToScreen(nA.x, nA.y, m);
+      const [x2, y2] = worldToScreen(nB.x, nB.y, m);
+      const lift = e.kind === "swanson-abc" ? -36 : e.kind === "gap-resolved" || e.kind === "gap-partial" ? 28 : e.kind === "contradicts" || e.kind === "friction" ? -22 : 8;
+      const cx = (x1 + x2) / 2;
+      const cy = (y1 + y2) / 2 + lift * m.scale;
+
+      let alpha = gram.alpha;
+      if (uv) alpha = e.isInvisible ? 1.0 : 0.05;
+      if (!visA || !visB) alpha *= 0.18;
+      if (selected) alpha = 1.0;
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      if (gram.colorTo) {
+        const lg = ctx.createLinearGradient(x1, y1, x2, y2);
+        lg.addColorStop(0, gram.color);
+        lg.addColorStop(1, gram.colorTo);
+        ctx.strokeStyle = lg;
+      } else {
+        ctx.strokeStyle = gram.color;
+      }
+      ctx.lineWidth = (selected ? gram.width + 1.8 : gram.width) * Math.max(0.8, Math.min(1.4, m.scale));
+      ctx.setLineDash(gram.dash || []);
+      if ((uv && e.isInvisible) || e.kind === "swanson-abc" || selected) {
+        ctx.shadowColor = gram.color;
+        ctx.shadowBlur = uv ? 14 : 7;
+      }
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.quadraticCurveTo(cx, cy, x2, y2);
+      ctx.stroke();
+
+      if ((uv && e.isInvisible) || selected || e.kind === "swanson-abc") {
+        const mx = 0.25 * x1 + 0.5 * cx + 0.25 * x2;
+        const my = 0.25 * y1 + 0.5 * cy + 0.25 * y2;
+        const pillLabel = e.pivotB ? String(e.pivotB).slice(0, 22) : gram.badge;
+        if (pillLabel) {
+          ctx.shadowBlur = 0;
+          ctx.setLineDash([]);
+          ctx.font = "700 10.5px Inter, sans-serif";
+          const tw = ctx.measureText(pillLabel).width + 12;
+          ctx.fillStyle = isDark ? "#0c1018" : "#ffffff";
+          ctx.strokeStyle = gram.color;
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          if (typeof ctx.roundRect === "function") ctx.roundRect(mx - tw / 2, my - 9, tw, 18, 9);
+          else ctx.rect(mx - tw / 2, my - 9, tw, 18);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = isDark ? "#f8fafc" : "#0f172a";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(pillLabel, mx, my);
+        }
+      }
+      ctx.restore();
+    }
+
+    // 2b. Serendipity Forced Collision Arc
+    if (state.serendipityRoll) {
+      const nA = nodeById.get(state.serendipityRoll.sourceA);
+      const nB = nodeById.get(state.serendipityRoll.sourceB);
+      if (nA && nB) {
+        const [x1, y1] = worldToScreen(nA.x, nA.y, m);
+        const [x2, y2] = worldToScreen(nB.x, nB.y, m);
+        ctx.save();
+        ctx.strokeStyle = "#C084FC";
+        ctx.lineWidth = 3.2;
+        ctx.setLineDash([8, 5]);
+        ctx.shadowColor = "#A855F7";
+        ctx.shadowBlur = 14;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.quadraticCurveTo((x1 + x2) / 2, (y1 + y2) / 2 - 44, x2, y2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 3. Multi-Ring Paper Nodes
+    for (const n of layout.nodes) {
+      const s = srcById.get(n.sourceId);
+      if (!s) continue;
+      const [sx, sy] = worldToScreen(n.x, n.y, m);
+      const rIn = n.rIn * Math.max(0.75, Math.min(1.35, m.scale));
+      const passes = sourceMatchesFilter(s);
+      const objMatched = state.mode !== "objective" || objHitSet.size === 0 || objHitSet.has(s.sourceId);
+      const isSelected = state.selectedSourceId === s.sourceId;
+
+      ctx.save();
+      ctx.globalAlpha = !passes ? 0.14 : !objMatched ? 0.45 : 1.0;
+
+      if (state.mode !== "epoche" && objHitSet.has(s.sourceId)) {
+        const profCol = (state.activeProfiles[0] && state.activeProfiles[0].color) || "#FFD400";
+        ctx.beginPath();
+        ctx.arc(sx, sy, rIn + 10.5, 0, Math.PI * 2);
+        ctx.strokeStyle = profCol;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
+
+      if (n.isMaverick && state.edgeFilters.mavericks) {
+        ctx.beginPath();
+        ctx.setLineDash([3, 3]);
+        ctx.arc(sx, sy, rIn + 12.5, 0, Math.PI * 2);
+        ctx.strokeStyle = "#A855F7";
+        ctx.lineWidth = 1.9;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      const tot = Math.max(1, s.totalAtoms || 0);
+      const nonZeroSlots = slots.filter((sl) => (s.slotCounts && s.slotCounts[sl.num]) > 0);
+      const gapRad = nonZeroSlots.length >= 2 ? 0.035 : 0;
+      let startAng = -Math.PI / 2;
+      const rRing = rIn + 5;
+      for (const sl of nonZeroSlots) {
+        const share = (s.slotCounts[sl.num] || 0) / tot;
+        const sweep = Math.max(0.06, share * Math.PI * 2 - gapRad);
+        ctx.beginPath();
+        ctx.arc(sx, sy, rRing, startAng, startAng + sweep);
+        ctx.strokeStyle = sl.hex;
+        ctx.lineWidth = 5;
+        ctx.stroke();
+        if (!isDark && sl.hex === "#FFFFFF") {
+          ctx.beginPath();
+          ctx.arc(sx, sy, rRing + 2.5, startAng, startAng + sweep);
+          ctx.strokeStyle = "#64748B";
+          ctx.lineWidth = 0.75;
+          ctx.stroke();
+        }
+        startAng += share * Math.PI * 2;
+      }
+
+      ctx.beginPath();
+      ctx.arc(sx, sy, rIn, 0, Math.PI * 2);
+      ctx.fillStyle = cardFill;
+      ctx.fill();
+      ctx.strokeStyle = isSelected ? "#38BDF8" : isDark ? "#334155" : "#94A3B8";
+      ctx.lineWidth = isSelected ? 2.6 : 1.3;
+      ctx.stroke();
+
+      ctx.fillStyle = fgText;
+      ctx.font = "700 11px Inter, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const glyph = n.isBroker ? "★" : s.methodProfile?.isMetaOrReview ? "⚖" : String(s.totalAtoms || 0);
+      ctx.fillText(glyph, sx, sy);
+
+      ctx.fillStyle = fgText;
+      ctx.font = "600 11.5px Inter, sans-serif";
+      ctx.textBaseline = "top";
+      ctx.fillText(n.label, sx, sy + rIn + 14);
+      ctx.restore();
+    }
+  }
+
+  function hitTestCanvas(clientX, clientY) {
+    if (!canvasEl || !state.layout) return null;
+    const rect = canvasEl.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    const m = getCanvasMetrics();
+
+    for (let i = state.layout.nodes.length - 1; i >= 0; i--) {
+      const n = state.layout.nodes[i];
+      const [nx, ny] = worldToScreen(n.x, n.y, m);
+      if (Math.hypot(sx - nx, sy - ny) <= n.outerR * Math.max(0.8, m.scale) + 5) {
+        return { kind: "node", node: n };
+      }
+    }
+
+    const nodeById = new Map(state.layout.nodes.map((n) => [n.sourceId, n]));
+    const edges = getVisibleEdges();
+    let bestEdge = null;
+    let bestDist = 11;
+    for (const e of edges) {
+      if (isUvActive() && !e.isInvisible) continue;
+      const nA = nodeById.get(e.sourceA);
+      const nB = nodeById.get(e.sourceB);
+      if (!nA || !nB) continue;
+      const [x1, y1] = worldToScreen(nA.x, nA.y, m);
+      const [x2, y2] = worldToScreen(nB.x, nB.y, m);
+      const lift = e.kind === "swanson-abc" ? -36 : e.kind === "gap-resolved" || e.kind === "gap-partial" ? 28 : e.kind === "contradicts" || e.kind === "friction" ? -22 : 8;
+      const cx = (x1 + x2) / 2;
+      const cy = (y1 + y2) / 2 + lift * m.scale;
+
+      for (let step = 1; step <= 16; step++) {
+        const t = step / 17;
+        const bx = (1 - t) * (1 - t) * x1 + 2 * (1 - t) * t * cx + t * t * x2;
+        const by = (1 - t) * (1 - t) * y1 + 2 * (1 - t) * t * cy + t * t * y2;
+        const d = Math.hypot(sx - bx, sy - by);
+        if (d < bestDist) {
+          bestDist = d;
+          bestEdge = e;
+        }
+      }
+    }
+    if (bestEdge) return { kind: "edge", edge: bestEdge };
+    return null;
+  }
+
+  function bindCanvasEvents() {
+    if (!canvasEl) return;
+    let moved = false;
+
+    canvasEl.addEventListener("mousedown", (ev) => {
+      moved = false;
+      const hit = hitTestCanvas(ev.clientX, ev.clientY);
+      state.dragStart = { x: ev.clientX, y: ev.clientY, panX: state.panX, panY: state.panY };
+      if (hit && hit.kind === "node") {
+        state.dragNodeId = hit.node.sourceId;
+      } else {
+        state.isPanning = true;
+      }
+      canvasEl.classList.add("is-dragging");
+    });
+
+    canvasEl.addEventListener("mousemove", (ev) => {
+      if (state.dragNodeId && state.layout) {
+        const m = getCanvasMetrics();
+        const rect = canvasEl.getBoundingClientRect();
+        const [wx, wy] = screenToWorld(ev.clientX - rect.left, ev.clientY - rect.top, m);
+        const node = state.layout.nodes.find((n) => n.sourceId === state.dragNodeId);
+        if (node) {
+          node.x = wx;
+          node.y = wy;
+          moved = true;
+          drawCanvas();
+        }
+      } else if (state.isPanning && state.dragStart) {
+        const dx = ev.clientX - state.dragStart.x;
+        const dy = ev.clientY - state.dragStart.y;
+        if (Math.hypot(dx, dy) > 3) moved = true;
+        state.panX = state.dragStart.panX + dx;
+        state.panY = state.dragStart.panY + dy;
+        drawCanvas();
+      } else {
+        const hit = hitTestCanvas(ev.clientX, ev.clientY);
+        if (canvasStatusEl) {
+          canvasStatusEl.textContent = hit
+            ? hit.kind === "node"
+              ? `Work: ${hit.node.label} (click to inspect coded passages & open PDF)`
+              : `Discovery Arc: ${hit.edge.title} (click for Dual-Quote Provenance)`
+            : "Click any glowing arc or paper ring · Hold Shift for UV Blacklight";
+        }
+      }
+    });
+
+    const endDrag = (ev) => {
+      canvasEl.classList.remove("is-dragging");
+      const wasMoved = moved;
+      state.dragNodeId = null;
+      state.isPanning = false;
+      state.dragStart = null;
+      if (!wasMoved && ev && ev.type === "mouseup") {
+        const hit = hitTestCanvas(ev.clientX, ev.clientY);
+        if (hit && hit.kind === "node") {
+          state.selectedSourceId = hit.node.sourceId;
+          state.selectedEdgeId = null;
+          state.drawerMode = "node";
+        } else if (hit && hit.kind === "edge") {
+          state.selectedEdgeId = hit.edge.edgeId;
+          state.selectedSourceId = null;
+          state.drawerMode = "edge";
+        } else {
+          state.selectedEdgeId = null;
+          state.selectedSourceId = null;
+          state.drawerMode = "overview";
+        }
+        drawCanvas();
+        renderDrawer();
+      }
+    };
+
+    canvasEl.addEventListener("mouseup", endDrag);
+    canvasEl.addEventListener("mouseleave", endDrag);
+    canvasEl.addEventListener("wheel", (ev) => {
+      ev.preventDefault();
+      const factor = ev.deltaY < 0 ? 1.12 : 0.89;
+      state.zoom = Math.max(0.35, Math.min(3.5, state.zoom * factor));
+      drawCanvas();
+    }, { passive: false });
+  }
+
+  // ── Dual-Quote Provenance Drawer ───────────────────────────────────────────
+
+  function renderQuoteCard(parent, atom, source) {
+    const card = h("div", { cls: "tct-card tct-quote-card" });
+    card.style.setProperty("--tct-slot-border", atom.slotHex || "#2ea8e5");
+
+    const meta = h("div", { cls: "tct-quote-meta" });
+    const left = h("span", { cls: "tct-legend-item" });
+    appendDot(left, atom.slotHex);
+    left.appendChild(h("strong", {}, `${atom.slotName} · ${source ? source.displayAuthorYear : atom.citekey || "Source"}`));
+    meta.appendChild(left);
+    const mp = source && source.methodProfile;
+    meta.appendChild(
+      h("span", {}, `${mp ? `${mp.designClass}${mp.sampleN ? ` (N=${mp.sampleN})` : ""}` : ""}${atom.pageLabel ? ` · p. ${atom.pageLabel}` : ""}`)
+    );
+    card.appendChild(meta);
+
+    const qEl = h("div", { cls: "tct-quote-text" });
+    const q = String(atom.verbatimQuote || "");
+    const sub = String(atom.anchorSubphrase || "");
+    const idx = sub ? q.indexOf(sub) : -1;
+    if (idx >= 0) {
+      qEl.appendChild(document.createTextNode(`"${q.slice(0, idx)}`));
+      const hi = h("span", { cls: "tct-anchor-hl" }, sub);
+      hi.style.setProperty("--tct-slot-border", atom.slotHex || "#ffd400");
+      qEl.appendChild(hi);
+      qEl.appendChild(document.createTextNode(`${q.slice(idx + sub.length)}"`));
+    } else {
+      qEl.textContent = `"${q}"`;
+    }
+    card.appendChild(qEl);
+
+    if (atom.userComment || atom.aiRationale) {
+      card.appendChild(
+        h("div", { cls: "tct-muted" }, [atom.userComment ? `Note: ${atom.userComment}` : "", atom.aiRationale ? `[AI] ${atom.aiRationale}` : ""].filter(Boolean).join(" · "))
+      );
+    }
+
+    if (atom.qualifyingAtomIds?.length && state.corpus) {
+      const cavAtom = state.corpus.atoms.find((a) => a.atomId === atom.qualifyingAtomIds[0]);
+      if (cavAtom) {
+        const cav = h("div", { cls: "tct-caveat-box" });
+        cav.appendChild(h("strong", {}, `⚠️ Author Caveat Attached (p. ${cavAtom.pageLabel || "?"}): `));
+        cav.appendChild(document.createTextNode(`"${cavAtom.verbatimQuote}"`));
+        card.appendChild(cav);
+      }
+    }
+
+    const actions = h("div", { cls: "tct-card-actions" });
+    if (atom.locator?.zoteroAttachmentKey || atom.backlinks?.zoteroPdfUri) {
+      const openPdfBtn = h(
+        "button",
+        { cls: "tct-btn is-sm is-primary", type: "button", title: atom.backlinks?.zoteroPdfUri || "Jump directly to highlighted PDF page in Zotero Reader" },
+        `Open PDF Page in Zotero ↗${atom.pageLabel ? ` (p. ${atom.pageLabel})` : ""}`
+      );
+      openPdfBtn.addEventListener("click", async () => {
+        const ok = await api.openAtomInZoteroReader(atom, source);
+        if (!ok && state.isDemo) {
+          showToast("Demo passage — harvest your own Zotero collection to open real PDF pages!");
+        }
+      });
+      actions.appendChild(openPdfBtn);
+    }
+    if (source?.zotero?.parentKey) {
+      const selBtn = h("button", { cls: "tct-btn is-sm", type: "button" }, "📚 Select Item");
+      selBtn.addEventListener("click", () => api.selectSourceInZotero(source));
+      actions.appendChild(selBtn);
+    }
+    if (actions.childNodes.length) card.appendChild(actions);
+
+    parent.appendChild(card);
+  }
+
+  function renderDrawer() {
+    if (!drawerEl || !state.corpus || !state.offlineGraph) return;
+    clearEl(drawerEl);
+
+    const { corpus, offlineGraph } = state;
+    const srcById = new Map((corpus.sources || []).map((s) => [s.sourceId, s]));
+    const atomById = new Map((corpus.atoms || []).map((a) => [a.atomId, a]));
+
+    // MODE 1: EDGE INSPECTOR
+    if (state.drawerMode === "edge" && state.selectedEdgeId) {
+      const edge = (offlineGraph.discoveryEdges || []).find((e) => e.edgeId === state.selectedEdgeId);
+      if (edge) {
+        const head = h("div", { cls: "tct-drawer-head" });
+        head.appendChild(h("h3", { cls: "tct-drawer-title" }, edge.title));
+        head.appendChild(h("span", { cls: "tct-pill" }, edge.isInvisible ? "Invisible Line" : "Cited"));
+        drawerEl.appendChild(head);
+
+        const chips = h("div", { cls: "tct-row" });
+        if (edge.parity?.badge) chips.appendChild(h("span", { cls: "tct-pill is-warn" }, edge.parity.badge));
+        if (edge.temporal?.badge) chips.appendChild(h("span", { cls: "tct-pill is-warn" }, edge.temporal.badge));
+        if (edge.jingleWarning) chips.appendChild(h("span", { cls: "tct-pill is-warn" }, `⚠️ Polysemy Check ("${edge.pivotB}")`));
+        if (chips.childNodes.length) drawerEl.appendChild(chips);
+
+        const strip = h("div", { cls: "tct-contrast-strip" });
+        strip.appendChild(h("strong", {}, "Why Flat Embeddings Miss This: "));
+        strip.appendChild(
+          document.createTextNode(
+            edge.kind === "contradicts" || edge.kind === "friction"
+              ? "Cosine similarity groups both papers under shared topic words without detecting opposite epistemic polarity or comparing Slot 6 Methods."
+              : edge.kind === "swanson-abc"
+              ? `Zero shared citations between clusters — offline Louvain + Swanson A→B→C uncovers shared pivot "${edge.pivotB}" bridging "${edge.constructA}" and "${edge.constructC}".`
+              : edge.kind === "gap-resolved" || edge.kind === "gap-partial"
+              ? "Pairs an earlier Slot 7 Knowledge Gap against a newer Slot 4 Empirical Finding while enforcing temporal DAG order."
+              : edge.summary || ""
+          )
+        );
+        drawerEl.appendChild(strip);
+
+        const atomA = edge.atomIdA ? atomById.get(edge.atomIdA) : null;
+        const atomB = edge.atomIdB ? atomById.get(edge.atomIdB) : null;
+        const srcA = srcById.get(edge.sourceA);
+        const srcB = srcById.get(edge.sourceB);
+        if (atomA) renderQuoteCard(drawerEl, atomA, srcA);
+        if (atomB) renderQuoteCard(drawerEl, atomB, srcB);
+
+        if (srcA && srcB) {
+          const det = h("details", { cls: "tct-card" });
+          if (edge.kind === "contradicts" || edge.kind === "friction") det.open = true;
+          const sum = h("summary", {});
+          appendDot(sum, "#9956BE");
+          sum.appendChild(document.createTextNode(" Slot 6 Methodological Parity Check"));
+          det.appendChild(sum);
+          det.appendChild(
+            h("div", { cls: "tct-muted" }, `${srcA.displayAuthorYear}: ${srcA.methodProfile?.paradigm || "unspecified"} · ${srcA.methodProfile?.designClass || "unknown"}${srcA.methodProfile?.sampleN ? ` (N=${srcA.methodProfile.sampleN})` : ""}`)
+          );
+          det.appendChild(
+            h("div", { cls: "tct-muted" }, `${srcB.displayAuthorYear}: ${srcB.methodProfile?.paradigm || "unspecified"} · ${srcB.methodProfile?.designClass || "unknown"}${srcB.methodProfile?.sampleN ? ` (N=${srcB.methodProfile.sampleN})` : ""}`)
+          );
+          drawerEl.appendChild(det);
+        }
+
+        const bar = h("div", { cls: "tct-card-actions" });
+        const copyBtn = h("button", { cls: "tct-btn is-sm is-primary", type: "button" }, "📋 Copy Dual-Quote Pair");
+        copyBtn.addEventListener("click", () => {
+          copyToClipboard(Core.formatDialecticalPairCalloutMD(edge, corpus));
+          showToast("Copied dual-quote APA dialectical pair to clipboard.");
+        });
+        bar.appendChild(copyBtn);
+
+        if (srcA?.zotero?.parentKey && srcB?.zotero?.parentKey && !state.isDemo) {
+          const relBtn = h("button", { cls: "tct-btn is-sm", type: "button" }, "🔗 Link Zotero dc:relation");
+          relBtn.addEventListener("click", async () => {
+            try {
+              await api.linkZoteroDcRelation(srcA, srcB);
+              showToast(`Linked ${srcA.displayAuthorYear} ↔ ${srcB.displayAuthorYear} in Zotero!`);
+            } catch (e) {
+              showToast(e.message || String(e));
+            }
+          });
+          bar.appendChild(relBtn);
+        }
+
+        const backBtn = h("button", { cls: "tct-btn is-sm", type: "button" }, "← Overview");
+        backBtn.addEventListener("click", () => { state.drawerMode = "overview"; state.selectedEdgeId = null; drawCanvas(); renderDrawer(); });
+        bar.appendChild(backBtn);
+        drawerEl.appendChild(bar);
+        return;
+      }
+    }
+
+    // MODE 2: PAPER NODE INSPECTOR
+    if (state.drawerMode === "node" && state.selectedSourceId) {
+      const s = srcById.get(state.selectedSourceId);
+      if (s) {
+        const sm = offlineGraph.sourceMetrics?.[s.sourceId] || {};
+        const head = h("div", { cls: "tct-drawer-head" });
+        head.appendChild(h("h3", { cls: "tct-drawer-title" }, s.displayAuthorYear));
+        if (sm.isMaverick) head.appendChild(h("span", { cls: "tct-pill is-warn" }, "👻 Maverick"));
+        else if (sm.isBroker) head.appendChild(h("span", { cls: "tct-pill is-good" }, "★ Broker"));
+        drawerEl.appendChild(head);
+
+        const info = h("div", { cls: "tct-card" });
+        info.appendChild(h("strong", {}, s.title));
+        info.appendChild(
+          h("div", { cls: "tct-muted" }, `${s.methodProfile?.paradigm || ""} · ${s.methodProfile?.designClass || ""}${s.methodProfile?.sampleN ? ` (N=${s.methodProfile.sampleN})` : ""} · Betweenness ${sm.betweenness || 0} · Maverick ${sm.maverickScore || 0}`)
+        );
+        if (s.mergedVariantIds?.length) {
+          info.appendChild(h("span", { cls: "tct-pill" }, `📄 +${s.mergedVariantIds.length} Preprint/Variant Merged`));
+        }
+        const acts = h("div", { cls: "tct-card-actions" });
+        if (s.zotero?.parentKey && !state.isDemo) {
+          const selBtn = h("button", { cls: "tct-btn is-sm is-primary", type: "button" }, "📚 Select in Zotero");
+          selBtn.addEventListener("click", () => api.selectSourceInZotero(s));
+          acts.appendChild(selBtn);
+        }
+        const backBtn = h("button", { cls: "tct-btn is-sm", type: "button" }, "← Overview");
+        backBtn.addEventListener("click", () => { state.drawerMode = "overview"; state.selectedSourceId = null; drawCanvas(); renderDrawer(); });
+        acts.appendChild(backBtn);
+        info.appendChild(acts);
+        drawerEl.appendChild(info);
+
+        const myAtoms = (corpus.atoms || []).filter((a) => a.sourceId === s.sourceId);
+        for (const a of myAtoms) renderQuoteCard(drawerEl, a, s);
+        return;
+      }
+    }
+
+    // MODE 3: SERENDIPITY DICE
+    if (state.drawerMode === "serendipity" && state.serendipityRoll) {
+      const roll = state.serendipityRoll;
+      const head = h("div", { cls: "tct-drawer-head" });
+      head.appendChild(h("h3", { cls: "tct-drawer-title" }, `🎲 ${roll.promptTitle}`));
+      head.appendChild(h("span", { cls: "tct-pill" }, roll.crossCluster ? "Cross-Cluster" : "Uncited Pair"));
+      drawerEl.appendChild(head);
+
+      const box = h("div", { cls: "tct-contrast-strip" });
+      box.appendChild(h("strong", {}, "Forced-Collision Prompt: "));
+      box.appendChild(document.createTextNode(roll.provocation));
+      drawerEl.appendChild(box);
+
+      const atomA = atomById.get(roll.atomIdA);
+      const atomB = atomById.get(roll.atomIdB);
+      if (atomA) renderQuoteCard(drawerEl, atomA, srcById.get(roll.sourceA));
+      if (atomB) renderQuoteCard(drawerEl, atomB, srcById.get(roll.sourceB));
+
+      const acts = h("div", { cls: "tct-card-actions" });
+      const logBtn = h("button", { id: "tct-log-hypothesis-btn", cls: "tct-btn is-sm is-primary", type: "button" }, "📝 Log Hypothesis Note to Zotero");
+      logBtn.addEventListener("click", async () => {
+        try {
+          await api.saveSerendipityHypothesisAsZoteroNote(roll, corpus);
+          showToast("Logged Serendipity Hypothesis Note to Zotero!");
+        } catch (e) {
+          showToast(`Failed to save note: ${e.message || e}`);
+        }
+      });
+      acts.appendChild(logBtn);
+
+      const rollBtn = h("button", { cls: "tct-btn is-sm", type: "button" }, "🎲 Roll Another Pair");
+      rollBtn.addEventListener("click", triggerSerendipityDice);
+      acts.appendChild(rollBtn);
+
+      const backBtn = h("button", { cls: "tct-btn is-sm", type: "button" }, "← Overview");
+      backBtn.addEventListener("click", () => { state.drawerMode = "overview"; state.serendipityRoll = null; drawCanvas(); renderDrawer(); });
+      acts.appendChild(backBtn);
+      drawerEl.appendChild(acts);
+      return;
+    }
+
+    // MODE 4: REVIEWER #2
+    if (state.drawerMode === "reviewer2") {
+      const rev2 = offlineGraph.reviewer2 || Core.runReviewer2DeterministicAudit(corpus, offlineGraph);
+      const head = h("div", { cls: "tct-drawer-head" });
+      head.appendChild(h("h3", { cls: "tct-drawer-title" }, "🦉 Reviewer #2 Methodological Audit"));
+      head.appendChild(
+        h("span", { cls: `tct-pill ${rev2.fatalCount ? "is-fatal" : rev2.vulnerableCount ? "is-warn" : "is-good"}` }, String(rev2.overallStatus || "healthy").toUpperCase())
+      );
+      drawerEl.appendChild(head);
+
+      for (const m of rev2.metrics || []) {
+        const card = h("div", { cls: "tct-card" });
+        const row = h("div", { cls: "tct-quote-meta" });
+        const hex = m.severity === "fatal" ? "#FF6666" : m.severity === "vulnerable" ? "#F19837" : "#5FB236";
+        const left = h("span", { cls: "tct-legend-item" });
+        appendDot(left, hex);
+        left.appendChild(h("strong", {}, m.name));
+        row.appendChild(left);
+        row.appendChild(h("span", { cls: `tct-pill ${m.severity === "fatal" ? "is-fatal" : m.severity === "vulnerable" ? "is-warn" : "is-good"}` }, `${m.severity} (${m.value})`));
+        card.appendChild(row);
+        card.appendChild(h("div", { cls: "tct-quote-text" }, m.commentary));
+        drawerEl.appendChild(card);
+      }
+
+      const acts = h("div", { cls: "tct-card-actions" });
+      const aiRefBtn = h("button", { cls: "tct-btn is-sm is-primary", type: "button" }, "🔥 Hostile Referee AI Q&A");
+      aiRefBtn.addEventListener("click", openConfirmReviewer2AiModal);
+      acts.appendChild(aiRefBtn);
+
+      const saveNoteBtn = h("button", { cls: "tct-btn is-sm", type: "button" }, "📝 Save Audit to Zotero Note");
+      saveNoteBtn.addEventListener("click", async () => {
+        await api.saveSynthesisReportAsZoteroNote(state);
+        showToast("Saved Synthesis & Reviewer #2 Audit Note to Zotero!");
+      });
+      acts.appendChild(saveNoteBtn);
+
+      const backBtn = h("button", { cls: "tct-btn is-sm", type: "button" }, "← Overview");
+      backBtn.addEventListener("click", () => { state.drawerMode = "overview"; renderDrawer(); });
+      acts.appendChild(backBtn);
+      drawerEl.appendChild(acts);
+
+      if (state.reviewer2Ai?.questions?.length) {
+        drawerEl.appendChild(h("strong", {}, `AI Referee Verdict: ${state.reviewer2Ai.overallVerdict || "Rigorous Critique"}`));
+        for (const q of state.reviewer2Ai.questions) {
+          const qCard = h("div", { cls: "tct-card" });
+          qCard.appendChild(h("strong", {}, q.question));
+          qCard.appendChild(h("div", { cls: "tct-muted" }, `Fortification: ${q.fortificationAction || ""}`));
+          drawerEl.appendChild(qCard);
+        }
+      }
+      return;
+    }
+
+    // MODE 5: CHRONOLOGICAL DRIFT
+    if (state.drawerMode === "drift") {
+      const drift = offlineGraph.chronologicalDrift || { eras: [] };
+      const head = h("div", { cls: "tct-drawer-head" });
+      head.appendChild(h("h3", { cls: "tct-drawer-title" }, "⏳ Chronological Paradigm Drift"));
+      const backBtn = h("button", { cls: "tct-btn is-sm", type: "button" }, "← Overview");
+      backBtn.addEventListener("click", () => { state.drawerMode = "overview"; renderDrawer(); });
+      head.appendChild(backBtn);
+      drawerEl.appendChild(head);
+
+      for (const era of drift.eras || []) {
+        const card = h("div", { cls: "tct-card" });
+        const meta = h("div", { cls: "tct-quote-meta" });
+        meta.appendChild(h("strong", {}, `${era.label} (${era.minYear}–${era.maxYear})`));
+        meta.appendChild(h("span", { cls: "tct-pill" }, `${era.sourceCount} works`));
+        card.appendChild(meta);
+        card.appendChild(h("div", { cls: "tct-muted" }, `Top constructs: ${(era.topConcepts || []).join(", ") || "—"}`));
+        drawerEl.appendChild(card);
+      }
+      if (drift.emergingConcepts?.length || drift.decliningConcepts?.length) {
+        const chCard = h("div", { cls: "tct-card" });
+        chCard.appendChild(h("strong", {}, "Construct Trajectory"));
+        if (drift.emergingConcepts?.length) chCard.appendChild(h("div", { cls: "tct-muted" }, `↗ Emerging: ${drift.emergingConcepts.join(", ")}`));
+        if (drift.decliningConcepts?.length) chCard.appendChild(h("div", { cls: "tct-muted" }, `↘ Declining: ${drift.decliningConcepts.join(", ")}`));
+        drawerEl.appendChild(chCard);
+      }
+      return;
+    }
+
+    // MODE 6: DEFAULT OVERVIEW
+    const head = h("div", { cls: "tct-drawer-head" });
+    head.appendChild(
+      h(
+        "h3",
+        { cls: "tct-drawer-title" },
+        state.mode === "objective"
+          ? "🎯 Track A: Objective-Guided"
+          : state.mode === "epoche"
+          ? "🔭 Track B: Epoché Blind Spots"
+          : "🌌 Unified Epistemic Overview"
+      )
+    );
+    head.appendChild(h("span", { cls: "tct-pill" }, `${corpus.sources.length} Works`));
+    drawerEl.appendChild(head);
+
+    if (!corpus.sources.length) {
+      const empty = h("div", { cls: "tct-empty-state" });
+      empty.appendChild(h("strong", {}, "No coded highlights found in this Zotero scope."));
+      empty.appendChild(h("div", {}, "Select papers containing PDF highlights or colored notes, or explore the bundled 8-paper CC-BY Starter Demo Corpus."));
+      const demoBtn = h("button", { cls: "tct-btn is-primary", type: "button" }, "🧪 Load 60-Second Demo Corpus");
+      demoBtn.addEventListener("click", () => loadScope({ kind: "demo" }));
+      empty.appendChild(demoBtn);
+      drawerEl.appendChild(empty);
+      return;
+    }
+
+    const resolvedGaps = (offlineGraph.gapMatches || []).filter((g) => g.status === "resolved").length;
+    const partialGaps = (offlineGraph.gapMatches || []).filter((g) => g.status === "partially-resolved").length;
+    const openGaps = (offlineGraph.gapMatches || []).filter((g) => g.status === "persistent-open-frontier").length;
+    const statCard = h("div", { cls: "tct-card" });
+    statCard.appendChild(h("strong", {}, "100% Offline Epistemic Diagnostics"));
+    statCard.appendChild(
+      h(
+        "div",
+        { cls: "tct-muted" },
+        `Gaps: ${resolvedGaps} resolved · ${partialGaps} partial · ${openGaps} open frontiers | Friction: ${(offlineGraph.frictionCandidates || []).length} | Swanson Bridges: ${(offlineGraph.swansonBridges || []).length} | Mavericks: ${(offlineGraph.mavericks || []).length}`
+      )
+    );
+    drawerEl.appendChild(statCard);
+
+    if (state.mode !== "epoche" && state.activeProfiles.length) {
+      const sat = (state.trackA && state.trackA.lensSaturation) || Core.computeLensSaturationScorecard(corpus, state.activeProfiles, []);
+      if (sat.length) {
+        const scCard = h("div", { cls: "tct-card" });
+        scCard.appendChild(h("strong", {}, "🎯 Armed Track A Lens Saturation"));
+        for (const sr of sat) {
+          const r = h("div", { cls: "tct-quote-meta" });
+          const l = h("span", { cls: "tct-legend-item" });
+          appendDot(l, sr.profileColor);
+          l.appendChild(document.createTextNode(`${sr.lensName} (${sr.distinctWorkCount} works)`));
+          r.appendChild(l);
+          r.appendChild(h("span", { cls: "tct-pill" }, sr.status));
+          scCard.appendChild(r);
+        }
+        drawerEl.appendChild(scCard);
+      }
+    }
+
+    const topEdges = getVisibleEdges().filter((e) => e.kind !== "direct-citation").slice(0, 10);
+    if (topEdges.length) {
+      drawerEl.appendChild(h("strong", {}, "Click Any Discovery Arc for Dual-Quote Provenance:"));
+      for (const e of topEdges) {
+        const row = h("div", { cls: "tct-clickable-row" });
+        const gram = Core.EDGE_VISUAL_GRAMMAR[e.kind] || Core.EDGE_VISUAL_GRAMMAR.converges;
+        const tRow = h("div", { cls: "tct-legend-item" });
+        appendDot(tRow, gram.color);
+        tRow.appendChild(h("strong", {}, e.title));
+        row.appendChild(tRow);
+        row.appendChild(h("div", { cls: "tct-muted" }, e.summary || ""));
+        row.addEventListener("click", () => {
+          state.selectedEdgeId = e.edgeId;
+          state.selectedSourceId = null;
+          state.drawerMode = "edge";
+          drawCanvas();
+          renderDrawer();
+        });
+        drawerEl.appendChild(row);
+      }
+    }
+  }
+
+  // ── Signature Actions: Serendipity Dice, Optional AI, Export, Presets ──────
+
+  function triggerSerendipityDice() {
+    if (!state.corpus || !state.offlineGraph) return;
+    state.serendipitySeed++;
+    const roll = Core.rollSerendipityCollision(state.corpus, state.offlineGraph, {
+      seed: state.serendipitySeed * 1337,
+      visitedPairs: state.serendipityVisited,
+    });
+    if (!roll) {
+      showToast("Need at least 2 unlinked papers to roll Serendipity Dice.");
+      return;
+    }
+    state.serendipityRoll = roll;
+    state.serendipityVisited.push(roll.pairKey);
+    if (state.serendipityVisited.length > 20) state.serendipityVisited.shift();
+    state.drawerMode = "serendipity";
+    drawCanvas();
+    renderDrawer();
+  }
+
+  function openConfirmAiModal() {
+    if (!state.corpus || !state.offlineGraph) return;
+    const cfg = api.getLlmConfig();
+    if (!Core.isLocalLLM(cfg) && !cfg.apiKey) {
+      showToast("Configure a BYOK API key or Local Ollama in Preferences (or inherit from Taxonomy PDF Triage).", 4800);
+      return;
+    }
+    const trackMode = state.mode === "epoche" ? "epoche" : "objective";
+    const endpoint =
+      cfg.provider === "openai"
+        ? cfg.baseURL
+        : cfg.provider === "anthropic"
+        ? "https://api.anthropic.com"
+        : "https://generativelanguage.googleapis.com";
+
+    openModal("✨ Confirm Optional Grounded AI Synthesis", (card) => {
+      card.appendChild(
+        h("div", { cls: "tct-muted" }, `Provider: ${cfg.provider} (${cfg.model}) · Endpoint: ${endpoint}${cfg.source === "taxonomy-triage" ? " (Inherited from PDF Triage)" : ""}`)
+      );
+      card.appendChild(
+        h("div", { cls: "tct-contrast-strip" }, trackMode === "epoche"
+          ? "Track B Epoché Firewall Active: all Research Objectives are stripped before transmission. Any insight referencing fewer than 2 verified verbatim atomIds across distinct works is automatically dropped."
+          : `Track A Objective-Guided Synthesis: grounds evidence matrix against ${state.activeProfiles.length} armed Research Objective(s). Every citation is strictly verified against verbatim Zotero atomIds.`)
+      );
+      const acts = h("div", { cls: "tct-card-actions" });
+      const runBtn = h("button", { cls: "tct-btn is-primary", type: "button" }, "✨ Run Grounded AI Synthesis");
+      runBtn.addEventListener("click", async () => {
+        closeModal();
+        showToast("Running grounded AI synthesis…", 8000);
+        try {
+          const out = await api.runOptionalAiSynthesis({
+            corpus: state.corpus,
+            offlineGraph: state.offlineGraph,
+            mode: trackMode,
+            activeProfiles: state.activeProfiles,
+          });
+          if (out.track === "epoche") {
+            state.trackB = out.result;
+            showToast(`Track B verified: ${out.result.emergentBridgeHypotheses.length} bridges, ${out.result.dialecticalTensions.length} tensions.`);
+          } else {
+            state.trackA = out.result;
+            showToast(`Track A verified: ${out.result.evidenceMatrix.length} matrix cells, ${out.result.contradictions.length} clashes.`);
+          }
+          renderAll();
+          api.playStudioFocusChime({ win: window });
+        } catch (e) {
+          showToast(`AI synthesis failed: ${e.message || e}`, 5000);
+        }
+      });
+      acts.appendChild(runBtn);
+      card.appendChild(acts);
+    });
+  }
+
+  function openConfirmReviewer2AiModal() {
+    if (!state.corpus || !state.offlineGraph) return;
+    const cfg = api.getLlmConfig();
+    if (!Core.isLocalLLM(cfg) && !cfg.apiKey) {
+      showToast("Configure a BYOK API key or Local Ollama in Preferences to run Hostile Referee AI Q&A.", 4800);
+      return;
+    }
+    openModal("🔥 Confirm Reviewer #2 Hostile Referee AI Q&A", (card) => {
+      card.appendChild(h("div", { cls: "tct-muted" }, `Provider: ${cfg.provider} (${cfg.model}) · Generates adversarial defense questions grounded strictly in verbatim passages from this corpus.`));
+      const acts = h("div", { cls: "tct-card-actions" });
+      const runBtn = h("button", { cls: "tct-btn is-primary", type: "button" }, "🔥 Generate Referee Questions");
+      runBtn.addEventListener("click", async () => {
+        closeModal();
+        showToast("Generating grounded Reviewer #2 defense questions…", 8000);
+        try {
+          state.reviewer2Ai = await api.runReviewer2AiSynthesis({
+            corpus: state.corpus,
+            offlineGraph: state.offlineGraph,
+          });
+          state.drawerMode = "reviewer2";
+          renderDrawer();
+          api.playStudioFocusChime({ win: window });
+          showToast(`Reviewer #2 generated ${state.reviewer2Ai.questions.length} verified defense questions.`);
+        } catch (e) {
+          showToast(`Reviewer #2 AI failed: ${e.message || e}`, 5000);
+        }
+      });
+      acts.appendChild(runBtn);
+      card.appendChild(acts);
+    });
+  }
+
+  function openExportModal() {
+    if (!state.corpus || !state.offlineGraph) return;
+    let chosenTheme = String(api.getPref("mural.theme", "dark") || "dark");
+
+    openModal("📦 Export Taxonomy Constellation", (card) => {
+      card.appendChild(h("div", { cls: "tct-muted" }, "100% offline local exports · Zero external CDNs · True-color circular dots everywhere."));
+
+      const themeRow = h("div", { cls: "tct-row" });
+      themeRow.appendChild(h("strong", {}, "Panoramic Mural Theme:"));
+      const themeSel = h("select", { cls: "tct-select" });
+      for (const [val, lbl] of api.getMuralThemeOptions(chosenTheme)) {
+        const opt = h("option", { value: val }, lbl);
+        if (val === chosenTheme) opt.selected = true;
+        themeSel.appendChild(opt);
+      }
+      themeSel.value = chosenTheme;
+      themeSel.addEventListener("change", () => {
+        chosenTheme = themeSel.value || "dark";
+        api.setPref("mural.theme", chosenTheme);
+      });
+      themeRow.appendChild(themeSel);
+      card.appendChild(themeRow);
+
+      const addRow = (title, desc, fn) => {
+        const row = h("div", { cls: "tct-clickable-row" });
+        row.appendChild(h("strong", {}, title));
+        row.appendChild(h("div", { cls: "tct-muted" }, desc));
+        row.addEventListener("click", async () => {
+          closeModal();
+          try {
+            await fn();
+          } catch (e) {
+            showToast(`Export error: ${e.message || e}`, 5000);
+          }
+        });
+        card.appendChild(row);
+      };
+
+      addRow(
+        "📐 Panoramic Corpus Synthesis Mural (.svg)",
+        "5-Zone pure-vector mural with zero-overlap layout, true-color circular dots & clickable zotero://open-pdf/ links.",
+        () => api.exportViaPicker("svg", state, { theme: chosenTheme, win: window })
+      );
+      addRow(
+        "🖨️ Panoramic Corpus Synthesis Mural (.pdf)",
+        "Pure-JS vector PDF 1.4 with clickable /URI hotspots opening directly in Zotero or any PDF viewer.",
+        () => api.exportViaPicker("pdf", state, { theme: chosenTheme, win: window })
+      );
+      addRow(
+        "🌐 Standalone Interactive OLED Advisor Brief (.html)",
+        "Self-contained OLED #05070a interactive HTML report with Dark/Light/Print modes — share with advisors without Zotero.",
+        () => api.exportViaPicker("html", state, { win: window })
+      );
+      addRow(
+        "📝 Save Corpus Synthesis Report as Zotero Standalone Note",
+        `Saves rich HTML synthesis report with clickable zotero://open-pdf/ citations into "${api.getPref("reportCollection", "🌌 Constellation Reports")}".`,
+        async () => {
+          await api.saveSynthesisReportAsZoteroNote(state);
+          showToast("Saved Corpus Synthesis Report Note to Zotero!");
+        }
+      );
+      addRow(
+        "📊 Corpus Evidence Matrix (.csv)",
+        "UTF-8 BOM spreadsheet of all works, communities, methods, betweenness, Maverick scores & slot counts.",
+        () => api.exportViaPicker("csv", state, { win: window })
+      );
+      addRow(
+        "📝 Literature Synthesis Scaffold (.md)",
+        "Publication-ready Markdown literature review outline with grouped verified quotes & zotero:// links.",
+        () => api.exportViaPicker("scaffold", state, { win: window })
+      );
+      addRow(
+        "📄 Full Constellation Synthesis Report (.md)",
+        "Complete Markdown report covering clusters, Swanson bridges, gaps, friction, drift & Reviewer #2.",
+        () => api.exportViaPicker("report-md", state, { win: window })
+      );
+      addRow(
+        "🎨 Hybrid Obsidian Excalidraw Mural (.excalidraw.md)",
+        "Editable 5-zone Excalidraw canvas with Element Links & manual-edit hash guard for hybrid Zotero+Obsidian workflows.",
+        () => api.exportViaPicker("excalidraw", state, { theme: chosenTheme, win: window })
+      );
+    });
+  }
+
+  function openDisciplinePresetsModal() {
+    const packs = Core.getBuiltinDisciplinePacks();
+    openModal("📚 Curated Discipline Methodology Presets", (card) => {
+      card.appendChild(h("div", { cls: "tct-muted" }, "Zero-PII 9-slot semantic palettes + 2 pre-primed Research Objectives syncing across Zotero Note-Taker, PDF Triage & Constellation."));
+      for (const pack of packs) {
+        const pCard = h("div", { cls: "tct-card" });
+        const head = h("div", { cls: "tct-quote-meta" });
+        head.appendChild(h("strong", {}, `${pack.icon || "📚"} ${pack.title}`));
+        head.appendChild(h("span", { cls: "tct-pill" }, `${(pack.slots || []).length} slots · ${(pack.objectives || []).length} objectives`));
+        pCard.appendChild(head);
+        if (pack.summary) pCard.appendChild(h("div", { cls: "tct-muted" }, pack.summary));
+
+        const dots = h("div", { cls: "tct-pills-wrap" });
+        for (const s of pack.slots || []) {
+          const chip = h("span", { cls: "tct-pill" });
+          appendDot(chip, s.hex);
+          chip.appendChild(document.createTextNode(`${s.num}. ${s.name}`));
+          dots.appendChild(chip);
+        }
+        pCard.appendChild(dots);
+
+        const acts = h("div", { cls: "tct-card-actions" });
+        const run = (scope) => {
+          api.applyDisciplinePack(pack.id, scope);
+          closeModal();
+          showToast(`Imported ${pack.title} (${scope}) and synced across suite!`);
+          if (state.currentScope && !state.isDemo) loadScope(state.currentScope, { silent: true });
+        };
+        const b1 = h("button", { cls: "tct-btn is-sm is-primary", type: "button" }, "Import Full Pack");
+        b1.addEventListener("click", () => run("both"));
+        const b2 = h("button", { cls: "tct-btn is-sm", type: "button" }, "Objectives Only");
+        b2.addEventListener("click", () => run("objectives"));
+        const b3 = h("button", { cls: "tct-btn is-sm", type: "button" }, "Taxonomy Only");
+        b3.addEventListener("click", () => run("palette"));
+        acts.appendChild(b1);
+        acts.appendChild(b2);
+        acts.appendChild(b3);
+        pCard.appendChild(acts);
+        card.appendChild(pCard);
+      }
+    });
+  }
+
+  return {
+    init,
+    cleanup,
+    loadScope,
+    setMode,
+    getState: () => state,
+  };
+})();

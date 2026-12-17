@@ -1,0 +1,19 @@
+{
+  "addons": {
+    "zotero-taxonomy-constellation@asstrole": {
+      "updates": [
+        {
+          "version": "1.0.0",
+          "update_link": "https://github.com/Asstrole/zotero-taxonomy-constellation/releases/download/v1.0.0/zotero-taxonomy-constellation.xpi",
+          "update_hash": "sha512:0c640e954d845c43a118856b0c25a2880b0861fcb6d30137ff9787fe944ce29055f07d204d352943c6038b68e023c605aa568908315ecac92be373b603799c7a",
+          "applications": {
+            "zotero": {
+              "strict_min_version": "6.999",
+              "strict_max_version": "10.*"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

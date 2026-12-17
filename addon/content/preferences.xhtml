@@ -1,0 +1,187 @@
+<vbox id="tct-prefpane" onload="window.TaxonomyConstellationPrefs &amp;&amp; window.TaxonomyConstellationPrefs.init()"
+      xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+      xmlns:html="http://www.w3.org/1999/xhtml">
+  <html:style>
+    #tct-prefpane .tct-privacy { margin-block: 4px 8px; padding: 8px 10px; border-radius: 6px; background: rgba(46, 168, 229, 0.10); font-size: 0.92em; line-height: 1.42; }
+    #tct-prefpane .tct-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block: 4px; }
+    #tct-prefpane .tct-hint { opacity: 0.78; font-size: 0.9em; margin-block: 2px 6px; }
+    #tct-prefpane .tct-status { margin-top: 6px; padding: 6px 8px; border-radius: 5px; background: rgba(95, 178, 54, 0.14); font-size: 0.92em; }
+    #tct-prefpane .tct-suite-strip { display: flex; flex-direction: column; gap: 7px; margin-block: 4px 10px; padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(56, 189, 248, 0.38); background: rgba(14, 165, 233, 0.08); }
+    #tct-prefpane .tct-suite-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+    #tct-prefpane .tct-suite-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    #tct-prefpane .tct-suite-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: 0.88em; font-weight: 600; border: 1px solid rgba(128, 128, 128, 0.35); background: rgba(128, 128, 128, 0.10); }
+    #tct-prefpane .tct-suite-pill.is-active { border-color: rgba(52, 211, 153, 0.55); background: rgba(16, 185, 129, 0.14); }
+    #tct-prefpane .tct-suite-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: rgba(148, 163, 184, 0.65); }
+    #tct-prefpane .tct-suite-pill.is-active .tct-suite-dot { background: #22c55e; box-shadow: 0 0 5px rgba(34, 197, 94, 0.75); }
+    #tct-prefpane .tct-suite-provider { font-size: 0.88em; opacity: 0.85; }
+    #tct-prefpane table { border-collapse: collapse; margin-block: 6px; width: 100%; }
+    #tct-prefpane th { text-align: start; font-weight: 600; padding: 4px 8px 4px 0; }
+    #tct-prefpane td { padding: 3px 8px 3px 0; vertical-align: middle; }
+    #tct-prefpane input[type="color"] { width: 38px; height: 24px; padding: 0; border: none; background: none; }
+    #tct-prefpane input.tct-name { width: 10em; }
+    #tct-prefpane input.tct-label { width: 25em; }
+    #tct-prefpane input.tct-key { width: 24em; }
+    #tct-prefpane .tct-provider-block { margin-block: 4px; padding: 6px 8px; border-radius: 5px; border: 1px solid rgba(128, 128, 128, 0.25); }
+    #tct-prefpane .tct-dot { display: inline-block; width: 9px; height: 9px; border-radius: 999px; margin-right: 4px; vertical-align: middle; }
+    @keyframes tctPrefPrismatic {
+      0% { box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.65), 0 0 14px rgba(56, 189, 248, 0.35); border-color: #38bdf8; }
+      50% { box-shadow: 0 0 0 2px rgba(232, 121, 249, 0.75), 0 0 20px rgba(232, 121, 249, 0.45); border-color: #e879f9; }
+      100% { box-shadow: none; }
+    }
+    #tct-prefpane .is-prismatic-shimmer { animation: tctPrefPrismatic 1.4s ease-out; }
+  </html:style>
+
+  <!-- Unified Researcher Suite Health Strip -->
+  <html:div id="tct-suite-strip" class="tct-suite-strip">
+    <html:div class="tct-suite-top">
+      <html:div id="tct-suite-pills" class="tct-suite-pills"></html:div>
+      <html:span id="tct-suite-provider" class="tct-suite-provider"></html:span>
+    </html:div>
+    <html:div class="tct-row">
+      <button id="tct-pref-open-canvas" label="🌌 Open Synthesis Canvas"/>
+      <button id="tct-pref-try-demo" label="🧪 Try 60-Second Demo Corpus"/>
+      <button id="tct-pref-command-center" label="🎛️ Command Center"/>
+      <button id="tct-pref-sync-palette" label="🔄 Sync Palette Across Suite"/>
+      <button id="tct-pref-sparkle" label="✨" tooltiptext="Atelier Studio (rapid-click 5× or press Alt+Shift+E to unlock 4 Collector Mural Themes)"/>
+    </html:div>
+  </html:div>
+
+  <!-- Palette Sync & Inheritance -->
+  <groupbox>
+    <label><html:h2>Semantic Taxonomy Palette (9 True-Color Slots)</html:h2></label>
+    <html:div class="tct-row">
+      <label value="Palette source:"/>
+      <menulist id="tct-pref-palette-source" preference="extensions.taxonomy-constellation.palette.source" native="true">
+        <menupopup>
+          <menuitem value="auto" label="Auto-inherit from Note-Taker / PDF Triage (recommended)"/>
+          <menuitem value="own" label="Use custom Constellation palette below"/>
+        </menupopup>
+      </menulist>
+      <button id="tct-pref-reset-palette" label="Reset Defaults"/>
+    </html:div>
+    <html:div id="tct-pref-palette-hint" class="tct-hint"></html:div>
+    <html:table>
+      <html:thead>
+        <html:tr>
+          <html:th>Slot</html:th>
+          <html:th>Color</html:th>
+          <html:th>Name</html:th>
+          <html:th>Semantic Role</html:th>
+        </html:tr>
+      </html:thead>
+      <html:tbody id="tct-pref-palette-tbody"></html:tbody>
+    </html:table>
+  </groupbox>
+
+  <!-- Canvas, Panoramic Murals, Atelier & Studio Chime -->
+  <groupbox>
+    <label><html:h2>Canvas, Panoramic Murals, Atelier Themes &amp; Studio Focus Chime</html:h2></label>
+    <html:div class="tct-row">
+      <label value="Default canvas appearance:"/>
+      <menulist preference="extensions.taxonomy-constellation.canvas.theme" native="true">
+        <menupopup>
+          <menuitem value="dark" label="Eye-Safe OLED Near-Black (#05070a)"/>
+          <menuitem value="light" label="Archival Light Paper"/>
+        </menupopup>
+      </menulist>
+      <label value="Default Panoramic Mural theme:"/>
+      <menulist id="tct-pref-mural-theme" preference="extensions.taxonomy-constellation.mural.theme" native="true">
+        <menupopup>
+          <menuitem value="dark" label="Dark OLED Canvas (#05070a)"/>
+          <menuitem value="light" label="Light Archival Paper"/>
+        </menupopup>
+      </menulist>
+    </html:div>
+    <html:div id="tct-pref-atelier-row" class="tct-row" hidden="true">
+      <checkbox id="tct-pref-atelier-show" label="✨ Show unlocked Atelier Collector Mural themes (Cyanotype · Parchment · Bauhaus · Synthwave)" preference="extensions.taxonomy-constellation.atelier.showThemes" native="true"/>
+    </html:div>
+    <html:div class="tct-row">
+      <checkbox label="✦ First Swanson A→B→C Bridge Milestone Shimmer &amp; Don Swanson (1986) aphorism" preference="extensions.taxonomy-constellation.milestone.enabled" native="true"/>
+    </html:div>
+    <html:div class="tct-row">
+      <checkbox id="tct-pref-chime-cb" label="🔔 Studio Focus Chime (warm WebAudio Rhodes chord, zero audio files, muted by default)" preference="extensions.taxonomy-constellation.focusChime" native="true"/>
+      <button id="tct-pref-preview-chime" label="▶ Preview Chime"/>
+    </html:div>
+  </groupbox>
+
+  <!-- Offline Graph Engine, Reports & Standalone Objectives -->
+  <groupbox>
+    <label><html:h2>Offline Graph Discovery, Reports &amp; Track A Objectives</html:h2></label>
+    <html:div class="tct-row">
+      <label value="Louvain clustering resolution:"/>
+      <html:input type="text" style="width: 5em" preference="extensions.taxonomy-constellation.louvain.resolution"/>
+      <label value="Zotero Reports collection:"/>
+      <html:input type="text" style="width: 15em" preference="extensions.taxonomy-constellation.reportCollection"/>
+    </html:div>
+    <checkbox label="Exclude Slot 8 (Archival Context) from empirical claim &amp; contradiction vectors" preference="extensions.taxonomy-constellation.excludeArchivalSlot8" native="true"/>
+    <checkbox label="Include nested subcollections by default when exploring a Collection" preference="extensions.taxonomy-constellation.recursiveSubcollections" native="true"/>
+    <html:div class="tct-row">
+      <label value="Optional Hybrid Obsidian Vault name (for Excalidraw/SVG note links):"/>
+      <html:input type="text" style="width: 14em" placeholder="Auto-inherited if configured" preference="extensions.taxonomy-constellation.obsidian.vault"/>
+    </html:div>
+    <html:div class="tct-row">
+      <button id="tct-pref-import-obj" label="📂 Import Standalone Research Objectives (.json / .md)…"/>
+      <html:span id="tct-pref-obj-summary" class="tct-hint"></html:span>
+    </html:div>
+  </groupbox>
+
+  <!-- Optional AI Synthesis Provider -->
+  <groupbox>
+    <label><html:h2>Optional AI Synthesis Provider (Track A / Track B / Reviewer #2)</html:h2></label>
+    <html:div class="tct-privacy">
+      100% of corpus harvesting, BM25/Louvain clustering, Swanson A→B→C bridge detection, Gap→Finding matching, Dialectical Friction, Chronological Drift, Maverick Outliers, Serendipity Dice, Reviewer #2 deterministic audits, and SVG/PDF/HTML/CSV exports run <html:strong>strictly offline with zero network calls</html:strong>. Network requests occur only when you explicitly confirm <html:strong>✨ AI Synthesis</html:strong> or <html:strong>🔥 Hostile Referee AI Q&amp;A</html:strong>.
+    </html:div>
+    <html:div class="tct-row">
+      <label value="LLM credentials source:"/>
+      <menulist id="tct-pref-llm-source" preference="extensions.taxonomy-constellation.llm.source" native="true">
+        <menupopup>
+          <menuitem value="inherit" label="Inherit from Taxonomy PDF Triage (recommended)"/>
+          <menuitem value="custom" label="Use custom Constellation provider settings below"/>
+        </menupopup>
+      </menulist>
+    </html:div>
+
+    <html:div id="tct-pref-custom-llm-wrap">
+      <html:div class="tct-row">
+        <label value="AI provider:"/>
+        <menulist id="tct-pref-provider" preference="extensions.taxonomy-constellation.provider" native="true">
+          <menupopup>
+            <menuitem value="gemini" label="Google Gemini API (BYOK)"/>
+            <menuitem value="anthropic" label="Anthropic Claude API (BYOK)"/>
+            <menuitem value="openai" label="OpenAI-compatible / Local Ollama / LM Studio"/>
+          </menupopup>
+        </menulist>
+      </html:div>
+      <html:div id="tct-pref-blk-gemini" class="tct-provider-block">
+        <html:div class="tct-row">
+          <label value="Gemini API key:"/>
+          <html:input type="password" class="tct-key" placeholder="AIza..." preference="extensions.taxonomy-constellation.gemini.apiKey"/>
+          <label value="Model:"/>
+          <html:input type="text" style="width: 14em" preference="extensions.taxonomy-constellation.gemini.model"/>
+        </html:div>
+      </html:div>
+      <html:div id="tct-pref-blk-anthropic" class="tct-provider-block">
+        <html:div class="tct-row">
+          <label value="Anthropic API key:"/>
+          <html:input type="password" class="tct-key" placeholder="sk-ant-..." preference="extensions.taxonomy-constellation.anthropic.apiKey"/>
+          <label value="Model:"/>
+          <html:input type="text" style="width: 14em" preference="extensions.taxonomy-constellation.anthropic.model"/>
+        </html:div>
+      </html:div>
+      <html:div id="tct-pref-blk-openai" class="tct-provider-block">
+        <html:div class="tct-row">
+          <label value="Base URL:"/>
+          <html:input type="text" style="width: 18em" preference="extensions.taxonomy-constellation.openai.baseURL"/>
+          <label value="Model:"/>
+          <html:input type="text" style="width: 13em" preference="extensions.taxonomy-constellation.openai.model"/>
+        </html:div>
+        <html:div class="tct-row">
+          <label value="API key (optional for Ollama):"/>
+          <html:input type="password" class="tct-key" placeholder="Leave blank for local Ollama" preference="extensions.taxonomy-constellation.openai.apiKey"/>
+          <checkbox label="Send response_format: json_object" preference="extensions.taxonomy-constellation.openai.jsonMode" native="true"/>
+        </html:div>
+      </html:div>
+    </html:div>
+    <html:div id="tct-pref-status" class="tct-status" hidden="true"></html:div>
+  </groupbox>
+</vbox>
