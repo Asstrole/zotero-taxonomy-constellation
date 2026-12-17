@@ -850,7 +850,8 @@
     if (!key) return null;
     let libID = Number(source?.zotero?.libraryId || 0);
     if (!libID || Number.isNaN(libID)) {
-      if (source?.zotero?.libraryType === "groups" && source?.zotero?.libPath) {
+      // Group items: resolve libraryID from the groups/<groupID> URI prefix
+      if (source?.zotero?.libPath && /^groups\/\d+$/.test(source.zotero.libPath)) {
         const m = /groups\/(\d+)/.exec(source.zotero.libPath);
         if (m && Zotero.Groups?.getLibraryIDFromGroupID) {
           try {
@@ -936,6 +937,13 @@
     if (!itemA || !itemB) {
       throw new Error("Both papers must exist in your Zotero library to link dc:relation.");
     }
+    for (const it of [itemA, itemB]) {
+      const caps = inspectZoteroLibraryCapabilities(it.libraryID);
+      if (!caps.canWriteNotes) {
+        showProgressNote("Read-Only Zotero Group", [`"${caps.libraryName}" is read-only: related-item links were not written.`]);
+        return false;
+      }
+    }
     if (itemA.id === itemB.id) return false;
     itemA.addRelatedItem(itemB);
     itemB.addRelatedItem(itemA);
@@ -945,6 +953,68 @@
       `${srcA.displayAuthorYear} ↔ ${srcB.displayAuthorYear}`,
     ]);
     return true;
+  }
+
+
+  // ── 7b. Shared Group Library Capabilities & Pinned Lab Standard (v1.1.0) ──
+
+  function inspectZoteroLibraryCapabilities(libraryID = null) {
+    return ZoteroHarvester.inspectLibraryCapabilities(libraryID || getActiveLibraryID(), Zotero);
+  }
+
+  async function findGroupStandardPinNote(libraryID = null) {
+    const libID = libraryID || getActiveLibraryID();
+    try {
+      const s = new Zotero.Search();
+      s.libraryID = libID;
+      s.addCondition("itemType", "is", "note");
+      s.addCondition("tag", "is", ZoteroHarvester.GROUP_STANDARD_PIN_TAG);
+      const ids = await s.search();
+      let best = null;
+      for (const id of ids || []) {
+        const n = await Zotero.Items.getAsync(id);
+        if (!n || n.deleted) continue;
+        if (!best || String(n.dateModified || "") > String(best.dateModified || "")) best = n;
+      }
+      return best;
+    } catch (e) {
+      logError(e);
+      return null;
+    }
+  }
+
+  async function getGroupStandardStatus(libraryID = null) {
+    const libID = libraryID || getActiveLibraryID();
+    const caps = inspectZoteroLibraryCapabilities(libID);
+    const note = await findGroupStandardPinNote(libID);
+    const pinned = note ? ZoteroHarvester.parseGroupStandardPin(note.getNote()) : null;
+    const cmp = ZoteroHarvester.compareGroupStandardPalette(resolveTaxonomy().slots, pinned);
+    return Object.assign({}, cmp, { caps, pinned, noteKey: note ? note.key : "" });
+  }
+
+  /** Applies the pinned lab palette locally and rebroadcasts it across the suite. */
+  async function syncPaletteFromGroupStandard(libraryID = null) {
+    const status = await getGroupStandardStatus(libraryID);
+    if (!status.pinned) return { synced: false, reason: "No pinned lab standard in this library." };
+    applyPaletteLocally(status.pinned.slots);
+    try {
+      syncPaletteAcrossSuite();
+    } catch (e) {
+      logError(e);
+    }
+    notifyUiListeners("group-standard-sync");
+    return { synced: true, version: status.version, packName: status.packName };
+  }
+
+  /** Read-only / no-permission fallback: save a generated note body as a local HTML file. */
+  async function saveNoteHtmlLocallyFallback(html, fileStem, caps, win = null) {
+    const path = await saveTextViaPicker(win, `${fileStem}.html`, `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${fileStem}</title></head><body>${html}</body></html>`, {
+      title: `${caps.readOnlyTooltip || "Read-Only Zotero Library"}: save ${fileStem} locally`,
+      filterLabel: "HTML (*.html)",
+      filterMask: "*.html",
+    });
+    showProgressNote("📁 Saved Locally (Read-Only Group)", [path || "Export cancelled."]);
+    return null;
   }
 
   // ── 8. Exporters (SVG, PDF, HTML Brief, CSV, MD, Excalidraw & Zotero Notes) ─
@@ -1164,6 +1234,9 @@
       mode: state?.mode || "unified",
     });
 
+    const caps = inspectZoteroLibraryCapabilities(libID);
+    if (!caps.canWriteNotes) return saveNoteHtmlLocallyFallback(html, "Constellation Synthesis Report", caps);
+
     const note = new Zotero.Item("note");
     note.libraryID = libID;
     note.setNote(html);
@@ -1183,6 +1256,8 @@
     const libID = libraryID || getActiveLibraryID() || Zotero.Libraries.userLibraryID;
     const colName = String(collectionName ?? getPref("reportCollection", "🌌 Constellation Reports")).trim();
     const html = ZoteroHarvester.buildSerendipityHypothesisZoteroHTML(roll, corpus);
+    const caps = inspectZoteroLibraryCapabilities(libID);
+    if (!caps.canWriteNotes) return saveNoteHtmlLocallyFallback(html, "Serendipity Hypothesis", caps);
 
     const note = new Zotero.Item("note");
     note.libraryID = libID;
@@ -1441,6 +1516,10 @@
       ConstellationCore,
       VisualBookCore,
       ZoteroHarvester,
+      inspectZoteroLibraryCapabilities,
+      findGroupStandardPinNote,
+      getGroupStandardStatus,
+      syncPaletteFromGroupStandard,
       getPref,
       setPref,
       resolveTaxonomy,

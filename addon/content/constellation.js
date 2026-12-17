@@ -64,6 +64,8 @@ window.TaxonomyConstellationUI = (function () {
   let uvBtn = null;
   let themeBtn = null;
   let healthBadgeEl = null;
+  let libPillEl = null;
+  let groupBannerEl = null;
   let milestoneBannerEl = null;
   let clusterPillsEl = null;
   let slotPillsEl = null;
@@ -422,8 +424,16 @@ window.TaxonomyConstellationUI = (function () {
     });
     rightGrp.appendChild(healthBadgeEl);
 
+    // 👥 Group Capability Pill (Personal RW / Group Editable / Notes-Only / Read-Only)
+    libPillEl = h("span", { id: "tct-lib-pill", cls: "tct-pill is-good", title: "Zotero library permissions for the active scope" }, "👥 Personal RW");
+    rightGrp.appendChild(libPillEl);
+
     headerEl.appendChild(rightGrp);
     rootEl.appendChild(headerEl);
+
+    // 1b. Pinned Lab Standard banner: "📌 Lab Standard vX.Y available [Sync]"
+    groupBannerEl = h("div", { id: "tct-group-banner", cls: "tct-group-banner is-hidden", role: "status" });
+    rootEl.appendChild(groupBannerEl);
 
     // 2. Swanson Milestone Shimmer Banner
     milestoneBannerEl = h("div", { id: "tct-milestone-banner", cls: "tct-milestone-banner is-hidden" });
@@ -555,6 +565,44 @@ window.TaxonomyConstellationUI = (function () {
     }
   }
 
+  // ── Shared Group Library Pill & Lab Standard Banner (v1.1.0) ──────────────
+
+  function updateLibraryCapsUi(caps) {
+    if (!libPillEl) return;
+    const c = caps || (typeof api.inspectZoteroLibraryCapabilities === "function" ? api.inspectZoteroLibraryCapabilities() : null);
+    if (!c) return;
+    state.libraryCaps = c;
+    libPillEl.textContent = `👥 ${c.badgeLabel}`;
+    libPillEl.className = `tct-pill ${c.mode === "group_readonly" || c.mode === "library_readonly" ? "is-warn" : "is-good"}`;
+    libPillEl.title = c.isGroup
+      ? `${c.libraryName}: ${c.canWriteNotes ? "notes allowed" : "read-only (exploration and local export only)"}${c.canWriteNotes && !c.canAttachFiles ? "; file attachments disabled, exports use a file picker" : ""}`
+      : "Personal library: full read/write";
+    refreshGroupBanner(c).catch((e) => io?.Zotero?.logError?.(e));
+  }
+
+  async function refreshGroupBanner(caps) {
+    if (!groupBannerEl) return;
+    clearEl(groupBannerEl);
+    groupBannerEl.classList.add("is-hidden");
+    if (!caps || !caps.isGroup || typeof api.getGroupStandardStatus !== "function") return;
+    const st = await api.getGroupStandardStatus(caps.libraryID);
+    if (!st || !st.hasStandard || st.inSync) return;
+    const label = h("span", { cls: "tct-group-banner-label" }, `${st.bannerLabel} · ${st.paletteDriftCount} palette slot(s) differ from ${st.packName}`);
+    const syncBtn = h("button", { cls: "tct-btn is-sm is-primary", type: "button", title: "Apply the pinned lab palette locally and across the suite" }, "Sync");
+    syncBtn.addEventListener("click", async () => {
+      const res = await api.syncPaletteFromGroupStandard(caps.libraryID);
+      showToast(res.synced ? `📌 Synced Lab Standard v${res.version}` : res.reason, 3500);
+      if (res.synced && state.currentScope) loadScope(state.currentScope, { silent: true });
+      else refreshGroupBanner(caps);
+    });
+    const closeBtn = h("button", { cls: "tct-btn is-sm", type: "button", title: "Dismiss" }, "✕");
+    closeBtn.addEventListener("click", () => groupBannerEl.classList.add("is-hidden"));
+    groupBannerEl.appendChild(label);
+    groupBannerEl.appendChild(syncBtn);
+    groupBannerEl.appendChild(closeBtn);
+    groupBannerEl.classList.remove("is-hidden");
+  }
+
   // ── Scope Loading & Offline Analysis ───────────────────────────────────────
 
   async function loadScope(scope, { silent = false } = {}) {
@@ -590,6 +638,7 @@ window.TaxonomyConstellationUI = (function () {
 
       state.layout = Core.computeConstellationLayout(state.corpus, state.offlineGraph, { width: 960, height: 600 });
       renderAll();
+      updateLibraryCapsUi(bundle.libraryCaps || null);
 
       if (!state.isDemo && (state.offlineGraph?.swansonBridges || []).length > 0) {
         const aphorism = api.checkAndRecordSwansonMilestone();

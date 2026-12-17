@@ -16,6 +16,8 @@
     "#methodology-pack",
     "#taxonomy-codebook",
     "#methods-transparency",
+    "#group-methodology-pin",
+    "#irr-adjudication",
   ]);
 
   function safeGetField(item, fieldName) {
@@ -546,6 +548,14 @@
     }
 
     const { apiItems, stats } = await serializeZoteroItemsForCore(seedItems, zotero, { maxWorks });
+    const capsLibID =
+      (kind === "library" && scope.libraryID) ||
+      (scope && scope.collection && scope.collection.libraryID) ||
+      (scope && scope.search && scope.search.libraryID) ||
+      (seedItems[0] && seedItems[0].libraryID) ||
+      zotero?.Libraries?.userLibraryID ||
+      1;
+    const libraryCaps = inspectLibraryCapabilities(capsLibID, zotero);
     const corpus = core.harvestCorpus(
       { zoteroItems: apiItems },
       { taxonomy: taxonomy || undefined, scopeLabel }
@@ -560,6 +570,7 @@
       stats,
       isDemo: false,
       scopeLabel,
+      libraryCaps,
     };
   }
 
@@ -906,7 +917,125 @@
     return parts.filter(Boolean).join("\n");
   }
 
+
+  // ── Shared Group Library Capabilities & Pinned Lab Standard (v1.1.0) ──────
+  // Same capability contract as CommandCenterCore.evaluateLibraryCapabilities (Triage v1.16.0).
+
+  const GROUP_STANDARD_SCHEMA = "tpt-group-standard-v1";
+  const GROUP_STANDARD_PIN_TAG = "#group-methodology-pin";
+
+  function evaluateLibraryCapabilities(raw = {}) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const isGroup = Boolean(src.isGroup) || String(src.libraryType || "").toLowerCase() === "group";
+    const editable = src.editable !== false;
+    const filesEditable = editable && src.filesEditable !== false;
+    const libraryID = src.libraryID == null || src.libraryID === "" ? null : src.libraryID;
+    const gRaw = src.groupID == null || src.groupID === "" ? libraryID : src.groupID;
+    const groupID = gRaw == null ? null : String(gRaw).trim();
+    let mode;
+    if (!isGroup) mode = editable ? "personal_rw" : "library_readonly";
+    else if (!editable) mode = "group_readonly";
+    else if (!filesEditable) mode = "group_notes_only";
+    else mode = "group_rw";
+    const badge = { personal_rw: "Personal RW", group_rw: "Group Editable", group_notes_only: "Notes-Only", group_readonly: "Read-Only", library_readonly: "Read-Only" }[mode];
+    return {
+      isGroup,
+      libraryID,
+      groupID: isGroup ? groupID : null,
+      libraryName: String(src.libraryName || src.name || (isGroup ? "Group Library" : "My Library")).trim(),
+      editable,
+      filesEditable,
+      mode,
+      canWriteNotes: editable,
+      canWriteAnnotations: editable,
+      canAttachFiles: editable && filesEditable,
+      canTag: editable,
+      defaultClearScope: isGroup ? "coder_only" : "all",
+      uriPrefix: isGroup && groupID ? `groups/${groupID}` : "library",
+      fallbackExportMode: mode === "group_notes_only" ? "local_file_picker" : editable ? "attach_to_item" : "local_export_only",
+      badgeLabel: badge,
+      readOnlyTooltip: editable ? "" : isGroup ? "Read-Only Zotero Group" : "Read-Only Zotero Library",
+    };
+  }
+
+  function inspectLibraryCapabilities(libraryID, zotero) {
+    try {
+      const lib = zotero?.Libraries?.get ? zotero.Libraries.get(libraryID || zotero.Libraries.userLibraryID) : null;
+      if (lib) {
+        const isGroup = lib.libraryType === "group";
+        return evaluateLibraryCapabilities({
+          isGroup,
+          libraryID: lib.libraryID != null ? lib.libraryID : libraryID,
+          groupID: isGroup ? lib.groupID || lib.id : null,
+          libraryName: lib.name,
+          editable: lib.editable !== false,
+          filesEditable: lib.filesEditable !== false,
+        });
+      }
+    } catch (_) {}
+    return evaluateLibraryCapabilities({ isGroup: false, libraryID });
+  }
+
+  function decodeEntities(str) {
+    return String(str || "")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&nbsp;/g, " ")
+      .replace(/&amp;/g, "&");
+  }
+
+  /** Reads `<!-- TPT_GROUP_STANDARD_V1 {...} -->`, the `<pre>` JSON fallback, or a ```json fence. */
+  function parseGroupStandardPin(noteContent) {
+    const text = String(noteContent || "");
+    const candidates = [];
+    const pfx = "<!-- TPT_GROUP_STANDARD_V1 ";
+    const mi = text.indexOf(pfx);
+    if (mi >= 0) {
+      const end = text.indexOf(" -->", mi + pfx.length);
+      if (end > mi) candidates.push(text.slice(mi + pfx.length, end));
+    }
+    const pre = /<pre[^>]*class="[^"]*tpt-group-standard-json[^"]*"[^>]*>([\s\S]*?)<\/pre>/i.exec(text);
+    if (pre) candidates.push(decodeEntities(pre[1].replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "")));
+    const fence = /```json[^\n]*\n([\s\S]*?)\n```/i.exec(text);
+    if (fence) candidates.push(fence[1]);
+    for (const c of candidates) {
+      try {
+        const obj = JSON.parse(c);
+        if (obj && obj.schema === GROUP_STANDARD_SCHEMA && Array.isArray(obj.slots)) return obj;
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  /** Palette-only drift (Constellation consumes the lab palette; objectives stay in Triage). */
+  function compareGroupStandardPalette(localSlots, pinned) {
+    if (!pinned || !Array.isArray(pinned.slots)) return { hasStandard: false, inSync: true, paletteDriftCount: 0, bannerLabel: "" };
+    const local = Array.isArray(localSlots) ? localSlots : [];
+    let drift = 0;
+    for (const p of pinned.slots) {
+      const l = local.find((s) => String(s.num) === String(p.num));
+      const lHex = String((l && l.hex) || "").toUpperCase();
+      const pHex = String(p.hex || "").toUpperCase();
+      if (!l || lHex !== pHex || String(l.label || "").trim() !== String(p.label || "").trim()) drift++;
+    }
+    return {
+      hasStandard: true,
+      inSync: drift === 0,
+      paletteDriftCount: drift,
+      version: String(pinned.version || "1.0"),
+      packName: String(pinned.packName || "Lab Methodology Standard"),
+      bannerLabel: drift ? `📌 Lab Standard v${pinned.version || "1.0"} available` : "",
+    };
+  }
+
   return {
+    GROUP_STANDARD_PIN_TAG,
+    evaluateLibraryCapabilities,
+    inspectLibraryCapabilities,
+    parseGroupStandardPin,
+    compareGroupStandardPalette,
     resolveLibraryDescriptor,
     extractCitekey,
     extractCreators,

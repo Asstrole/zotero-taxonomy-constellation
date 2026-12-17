@@ -360,3 +360,49 @@ test("ResearcherSuiteRegistry adapter, Track A enabledInConstellation filtering,
   assert.ok(hypHtml.includes("zotero://open-pdf/"));
   assert.equal(hypHtml.includes("\u{1F338}"), false, "Zero flower glyphs in Serendipity hypothesis note");
 });
+
+test("v1.1.0 group capability matrix, harvest libraryCaps, and #group-methodology-pin palette drift", async () => {
+  const personal = Harvester.evaluateLibraryCapabilities({ isGroup: false, libraryID: 1 });
+  assert.equal(personal.mode, "personal_rw");
+  assert.equal(personal.uriPrefix, "library");
+  const rw = Harvester.evaluateLibraryCapabilities({ isGroup: true, libraryID: 9, groupID: 774422, editable: true, filesEditable: true });
+  assert.equal(rw.mode, "group_rw");
+  assert.equal(rw.uriPrefix, "groups/774422");
+  const notes = Harvester.evaluateLibraryCapabilities({ isGroup: true, libraryID: 9, groupID: 774422, editable: true, filesEditable: false });
+  assert.equal(notes.mode, "group_notes_only");
+  assert.equal(notes.canAttachFiles, false);
+  assert.equal(notes.fallbackExportMode, "local_file_picker");
+  const ro = Harvester.evaluateLibraryCapabilities({ isGroup: true, libraryID: 9, editable: false });
+  assert.equal(ro.mode, "group_readonly");
+  assert.equal(ro.canWriteNotes, false);
+  assert.equal(ro.readOnlyTooltip, "Read-Only Zotero Group");
+
+  const { zotero, work1, work2 } = makeMockZoteroDb();
+  const capsLive = Harvester.inspectLibraryCapabilities(9, {
+    Libraries: { userLibraryID: 1, get: () => ({ libraryID: 9, libraryType: "group", groupID: 774422, name: "Lab", editable: false, filesEditable: false }) },
+  });
+  assert.equal(capsLive.mode, "group_readonly");
+  assert.equal(capsLive.libraryName, "Lab");
+  const bundle = await Harvester.harvestZoteroScope({ kind: "items", items: [work1, work2] }, { zotero, core: Core });
+  assert.ok(bundle.libraryCaps && bundle.libraryCaps.mode === "personal_rw", "harvest bundle carries libraryCaps");
+
+  const slots = Core.DEFAULT_SLOTS || [
+    { num: "1", hex: "#FFD400", label: "A" },
+    { num: "2", hex: "#F19837", label: "B" },
+  ];
+  const payload = { schema: "tpt-group-standard-v1", packName: "Lab Codebook", version: "2.1", slots: slots.map((s) => ({ num: s.num, hex: s.hex, label: s.label, name: s.name || "" })) };
+  const json = JSON.stringify(payload).replace(/</g, "\\u003c").replace(/>/g, "\\u003e");
+  const html = `<div><h1>📌 Lab Standard</h1><!-- TPT_GROUP_STANDARD_V1 ${json} --></div>`;
+  const parsed = Harvester.parseGroupStandardPin(html);
+  assert.equal(parsed.version, "2.1");
+  const pre = `<pre class="tpt-group-standard-json">${JSON.stringify(payload).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}</pre>`;
+  assert.equal(Harvester.parseGroupStandardPin(pre).packName, "Lab Codebook", "pre fallback survives note-editor comment stripping");
+  assert.equal(Harvester.parseGroupStandardPin("<p>none</p>"), null);
+  const same = Harvester.compareGroupStandardPalette(slots, parsed);
+  assert.equal(same.inSync, true);
+  const drifted = slots.map((s, i) => (i === 0 ? Object.assign({}, s, { hex: "#000000" }) : s));
+  const cmp = Harvester.compareGroupStandardPalette(drifted, parsed);
+  assert.equal(cmp.inSync, false);
+  assert.equal(cmp.paletteDriftCount, 1);
+  assert.equal(cmp.bannerLabel, "📌 Lab Standard v2.1 available");
+});
