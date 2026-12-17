@@ -2,6 +2,18 @@
 
 All notable changes to **Taxonomy Constellation for Zotero 7+** (`zotero-taxonomy-constellation@asstrole`) are documented in this file.
 
+## [1.1.0] — 2026-12-17
+
+### Added & Hardened
+- **Shared Zotero Group Library Capability Preflight (`zotero-harvester.js`, `taxonomy-constellation.js`, `constellation.{js,css}`):**
+  - Added `evaluateLibraryCapabilities` & `inspectLibraryCapabilities` preflight matching Triage `v1.16.0` (`Personal RW`, `Group Editable`, `Notes-Only`, `Read-Only`).
+  - Added live **`👥` Group Capability Pill** in the Constellation workspace header.
+  - Hardened `groups/<groupID>` library resolution on PDF jumps and guarded `dc:relation`, Synthesis Report notes, and Serendipity Hypothesis notes in Read-Only Groups with clean eye-safe OLED `#05070a` dark-first local `.html` file-picker fallback exports (`saveNoteHtmlLocallyFallback`).
+- **Pinned Group Lab Standard Detection (`#group-methodology-pin`):**
+  - Excludes `#group-methodology-pin` and `#irr-adjudication` metadata notes from corpus harvesting.
+  - Detects palette drift against the active Group's pinned Lab Standard and displays a 1-click **`📌 Lab Standard vX.Y available [Sync]`** toolbar banner syncing the canonical 9-color palette suite-wide.
+- **Canonical Core Parity:** `constellation-core.js` (2-way) and `visual-book-core.js` (4-way) remain `cmp -s` byte-identical.
+
 ## [1.0.0] — 2026-12-17
 
 ### Added

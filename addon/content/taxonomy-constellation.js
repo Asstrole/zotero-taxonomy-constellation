@@ -740,6 +740,10 @@
     try {
       const pane = zp || getActiveMainPane();
       if (!pane) return null;
+      if (typeof pane.getSelectedCollections === "function") {
+        const cols = pane.getSelectedCollections();
+        return (Array.isArray(cols) && cols[0]) || null;
+      }
       if (typeof pane.getSelectedCollection === "function") {
         const c = pane.getSelectedCollection();
         if (c) return c;
@@ -751,7 +755,10 @@
   function getActiveLibraryID() {
     try {
       const zp = getActiveMainPane();
-      if (zp && typeof zp.getSelectedLibraryID === "function") {
+      if (zp && typeof zp.getSelectedLibraryIDs === "function") {
+        const id = zp.getSelectedLibraryIDs()?.[0];
+        if (id) return id;
+      } else if (zp && typeof zp.getSelectedLibraryID === "function") {
         const id = zp.getSelectedLibraryID();
         if (id) return id;
       }
@@ -1006,9 +1013,29 @@
     return { synced: true, version: status.version, packName: status.packName };
   }
 
-  /** Read-only / no-permission fallback: save a generated note body as a local HTML file. */
+  /** Read-only / no-permission fallback: save a generated note body as an eye-safe OLED dark local HTML file. */
   async function saveNoteHtmlLocallyFallback(html, fileStem, caps, win = null) {
-    const path = await saveTextViaPicker(win, `${fileStem}.html`, `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${fileStem}</title></head><body>${html}</body></html>`, {
+    const safeTitle = String(fileStem || "Constellation Export")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+    const oledDoc = [
+      "<!DOCTYPE html>",
+      '<html lang="en"><head><meta charset="utf-8"><meta name="color-scheme" content="dark light">',
+      `<title>${safeTitle}</title>`,
+      "<style>",
+      "html,body{margin:0;padding:24px 28px;background:#05070a;color:#e6edf7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;line-height:1.55;}",
+      "body{max-width:960px;margin:0 auto;}",
+      "a{color:#38bdf8;} code,pre{background:#0f1623;color:#dbe6f5;padding:2px 5px;border-radius:4px;}",
+      "blockquote{border-left:3px solid #38bdf8;margin:10px 0;padding:6px 12px;background:#0c121e;}",
+      "table{border-collapse:collapse;width:100%;} th,td{border:1px solid rgba(148,163,184,0.22);padding:6px 8px;text-align:left;}",
+      "@media print{html,body{background:#ffffff;color:#0f172a;} a{color:#0369a1;} blockquote{background:#f8fafc;}}",
+      "</style></head><body>",
+      html,
+      "</body></html>",
+    ].join("\n");
+    const path = await saveTextViaPicker(win, `${fileStem}.html`, oledDoc, {
       title: `${caps.readOnlyTooltip || "Read-Only Zotero Library"}: save ${fileStem} locally`,
       filterLabel: "HTML (*.html)",
       filterMask: "*.html",
