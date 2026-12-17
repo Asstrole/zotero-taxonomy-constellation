@@ -85,6 +85,8 @@ window.TaxonomyConstellationUI = (function () {
   let resizeObserver = null;
   let unsubSuite = null;
   let scopeEntries = [];
+  let pendingFocusSourceId = null;
+  let pendingFocusQuery = null;
 
   // ── Pure DOM Helpers (Zero innerHTML) ──────────────────────────────────────
 
@@ -203,6 +205,8 @@ window.TaxonomyConstellationUI = (function () {
         renderAll();
       });
 
+      if (io.initialFocusSourceId) pendingFocusSourceId = String(io.initialFocusSourceId);
+      if (io.initialFocusQuery) pendingFocusQuery = io.initialFocusQuery;
       const initial = io.initialScope || { kind: "demo" };
       loadScope(initial);
     } catch (e) {
@@ -642,10 +646,25 @@ window.TaxonomyConstellationUI = (function () {
           corpus: state.corpus,
           offlineGraph: state.offlineGraph,
           isDemo: state.isDemo,
+          scope: state.currentScope,
         });
       }
       renderAll();
       updateLibraryCapsUi(bundle.libraryCaps || null);
+
+      if (pendingFocusSourceId || pendingFocusQuery) {
+        let targetId = pendingFocusSourceId;
+        if (targetId && !(state.corpus.sources || []).some((s) => s && s.sourceId === targetId)) {
+          targetId = null;
+        }
+        if (!targetId && pendingFocusQuery && api && typeof api.matchSourceInCorpus === "function") {
+          const hit = api.matchSourceInCorpus(state.corpus, pendingFocusQuery);
+          if (hit) targetId = hit.sourceId;
+        }
+        pendingFocusSourceId = null;
+        pendingFocusQuery = null;
+        if (targetId) focusSource(targetId);
+      }
 
       if (!state.isDemo && (state.offlineGraph?.swansonBridges || []).length > 0) {
         const aphorism = api.checkAndRecordSwansonMilestone();
@@ -1932,12 +1951,18 @@ window.TaxonomyConstellationUI = (function () {
     return true;
   }
 
+  function queueFocus(query = null, sourceId = null) {
+    pendingFocusSourceId = sourceId ? String(sourceId) : null;
+    pendingFocusQuery = query || null;
+  }
+
   return {
     init,
     cleanup,
     loadScope,
     setMode,
     focusSource,
+    queueFocus,
     getState: () => state,
   };
 })();

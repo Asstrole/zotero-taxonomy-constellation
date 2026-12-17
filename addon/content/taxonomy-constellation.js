@@ -665,6 +665,7 @@
         corpus: bundle.corpus,
         offlineGraph: bundle.offlineGraph,
         isDemo,
+        scope: bundle.scope || null,
         updatedAt: new Date().toISOString(),
       };
     }
@@ -684,7 +685,13 @@
       if (uiState && uiState.corpus && uiState.offlineGraph) {
         const isDemo = Boolean(uiState.isDemo || uiState.corpus.isDemo);
         if (!isDemo || includeDemo) {
-          return { corpus: uiState.corpus, offlineGraph: uiState.offlineGraph, isDemo, win: conWin };
+          return {
+            corpus: uiState.corpus,
+            offlineGraph: uiState.offlineGraph,
+            isDemo,
+            scope: uiState.currentScope || null,
+            win: conWin,
+          };
         }
       }
     } catch (_) {}
@@ -804,15 +811,31 @@
 
   function focusPaper(keyOrQuery, { parentWin = null } = {}) {
     try {
-      const bundle = getCachedConstellationBundle({ includeDemo: true });
-      const matched = bundle ? matchSourceInCorpus(bundle.corpus, keyOrQuery) : null;
-      const conWin = openConstellationWindow({
-        scope: matched ? null : { kind: "selected" },
-        parentWin: parentWin || Zotero.getMainWindow(),
-      });
-      if (matched && conWin && !isDead(conWin) && conWin.TaxonomyConstellationUI?.focusSource) {
-        return Boolean(conWin.TaxonomyConstellationUI.focusSource(matched.sourceId));
+      const existing =
+        (constellationWin && !isDead(constellationWin) ? constellationWin : null) ||
+        Services.wm.getMostRecentWindow("tct-constellation-window");
+      if (existing && !isDead(existing) && existing.TaxonomyConstellationUI?.getState) {
+        const uiState = existing.TaxonomyConstellationUI.getState();
+        const hitOpen = uiState?.corpus ? matchSourceInCorpus(uiState.corpus, keyOrQuery) : null;
+        if (hitOpen && existing.TaxonomyConstellationUI?.focusSource) {
+          existing.focus();
+          return Boolean(existing.TaxonomyConstellationUI.focusSource(hitOpen.sourceId));
+        }
       }
+      const bundle = getCachedConstellationBundle({ includeDemo: false });
+      const matched = bundle ? matchSourceInCorpus(bundle.corpus, keyOrQuery) : null;
+      const scope =
+        (bundle && !bundle.isDemo && bundle.scope) || {
+          kind: "library",
+          libraryID: getActiveLibraryID(),
+          label: "Current Library",
+        };
+      const conWin = openConstellationWindow({
+        scope,
+        parentWin: parentWin || Zotero.getMainWindow(),
+        focusSourceId: matched ? matched.sourceId : null,
+        focusQuery: keyOrQuery,
+      });
       return Boolean(conWin);
     } catch (e) {
       logError(e);
@@ -1473,15 +1496,20 @@
 
   // ── 9. Stay-Open Constellation Window Launcher ─────────────────────────────
 
-  function openConstellationWindow({ scope = null, parentWin = null } = {}) {
+  function openConstellationWindow({ scope = null, parentWin = null, focusSourceId = null, focusQuery = null } = {}) {
     try {
       const existing =
         (constellationWin && !isDead(constellationWin) ? constellationWin : null) ||
         Services.wm.getMostRecentWindow("tct-constellation-window");
       if (existing && !isDead(existing)) {
         existing.focus();
+        if ((focusSourceId || focusQuery) && existing.TaxonomyConstellationUI?.queueFocus) {
+          existing.TaxonomyConstellationUI.queueFocus(focusQuery, focusSourceId);
+        }
         if (scope && existing.TaxonomyConstellationUI?.loadScope) {
           existing.TaxonomyConstellationUI.loadScope(scope);
+        } else if (focusSourceId && existing.TaxonomyConstellationUI?.focusSource) {
+          existing.TaxonomyConstellationUI.focusSource(focusSourceId);
         }
         constellationWin = existing;
         return existing;
@@ -1498,6 +1526,8 @@
       Services,
       Components,
       initialScope: scope || null,
+      initialFocusSourceId: focusSourceId || null,
+      initialFocusQuery: focusQuery || null,
     };
     const features = "chrome,dialog=no,centerscreen,resizable,width=1360,height=860";
     const dlg = win.openDialog(
@@ -1751,6 +1781,7 @@
       getActiveSelectedCollection,
       harvestScope,
       cacheConstellationBundle,
+      matchSourceInCorpus,
       getEgoNeighbors,
       focusPaper,
       openAtomInZoteroReader,

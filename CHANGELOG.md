@@ -2,6 +2,12 @@
 
 All notable changes to **Taxonomy Constellation for Zotero 7+** (`zotero-taxonomy-constellation@asstrole`) are documented in this file.
 
+## [1.1.2] — 2026-12-17
+
+### Fixed
+- **Cold-Open `focusPaper()` Support from Zotero Item Pane Taxonomy Radar (`taxonomy-constellation.js`, `constellation.js`):**
+  - Cached the last non-demo harvested `scope` on `lastConstellationBundle` and added `initialFocusSourceId` / `initialFocusQuery` + `TaxonomyConstellationUI.queueFocus()` handoff into `openConstellationWindow()`, so clicking **`🌌 Constellation`** in `zotero-taxonomy-triage`'s Item Pane Radar loads the real library scope and centers directly on that paper even when the Constellation window was previously closed (instead of falling back to the Demo Corpus or skipping synchronous `focusSource`).
+
 ## [1.1.1] — 2026-12-17
 
 ### Added
