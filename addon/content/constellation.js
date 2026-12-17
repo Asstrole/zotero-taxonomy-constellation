@@ -637,6 +637,13 @@ window.TaxonomyConstellationUI = (function () {
       state.yearMax = maxY;
 
       state.layout = Core.computeConstellationLayout(state.corpus, state.offlineGraph, { width: 960, height: 600 });
+      if (api && typeof api.cacheConstellationBundle === "function") {
+        api.cacheConstellationBundle({
+          corpus: state.corpus,
+          offlineGraph: state.offlineGraph,
+          isDemo: state.isDemo,
+        });
+      }
       renderAll();
       updateLibraryCapsUi(bundle.libraryCaps || null);
 
@@ -1905,11 +1912,32 @@ window.TaxonomyConstellationUI = (function () {
     });
   }
 
+  function focusSource(sourceId) {
+    if (!sourceId || !state.corpus || !state.layout) return false;
+    const src = (state.corpus.sources || []).find((s) => s && s.sourceId === sourceId);
+    if (!src) return false;
+    state.selectedSourceId = src.sourceId;
+    state.selectedEdgeId = null;
+    state.drawerMode = "node";
+    const node = (state.layout.nodes || []).find((n) => n && n.sourceId === src.sourceId);
+    if (node) {
+      state.zoom = Math.max(1.15, Math.min(2.2, state.zoom || 1.25));
+      const m = getCanvasMetrics();
+      const layout = state.layout || { width: 960, height: 600 };
+      state.panX = Math.round((layout.width / 2 - node.x) * m.scale);
+      state.panY = Math.round((layout.height / 2 - node.y) * m.scale);
+    }
+    drawCanvas();
+    renderDrawer();
+    return true;
+  }
+
   return {
     init,
     cleanup,
     loadScope,
     setMode,
+    focusSource,
     getState: () => state,
   };
 })();

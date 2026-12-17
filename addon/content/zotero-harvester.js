@@ -579,7 +579,35 @@
   function ensureResearcherSuiteRegistry(hostObj, propName = "ResearcherSuiteRegistry") {
     const host = hostObj && (typeof hostObj === "object" || typeof hostObj === "function") ? hostObj : {};
     if (host[propName] && typeof host[propName].registerPlugin === "function") {
-      return host[propName];
+      const existing = host[propName];
+      if (typeof existing.getEgoNeighbors !== "function") {
+        existing.getEgoNeighbors = function (keyOrQuery, opts = {}) {
+          const list = typeof existing.listPlugins === "function" ? existing.listPlugins() : [];
+          for (const p of list) {
+            if (p && typeof p.getEgoNeighbors === "function") {
+              try {
+                const res = p.getEgoNeighbors(keyOrQuery, opts);
+                if (Array.isArray(res) && res.length) return res;
+              } catch (_) {}
+            }
+          }
+          return [];
+        };
+      }
+      if (typeof existing.focusPaper !== "function") {
+        existing.focusPaper = function (keyOrQuery, opts = {}) {
+          const list = typeof existing.listPlugins === "function" ? existing.listPlugins() : [];
+          for (const p of list) {
+            if (p && typeof p.focusPaper === "function") {
+              try {
+                return p.focusPaper(keyOrQuery, opts);
+              } catch (_) {}
+            }
+          }
+          return false;
+        };
+      }
+      return existing;
     }
 
     const plugins = new Map();
@@ -594,7 +622,7 @@
     };
 
     const registry = {
-      version: "1.1",
+      version: "1.2",
       registerPlugin(descriptor) {
         if (!descriptor || typeof descriptor !== "object" || !descriptor.id) {
           throw new Error("Suite plugin descriptor requires a non-empty id");
@@ -609,6 +637,8 @@
           getPalette: typeof descriptor.getPalette === "function" ? descriptor.getPalette : null,
           applyPalette: typeof descriptor.applyPalette === "function" ? descriptor.applyPalette : null,
           getActions: typeof descriptor.getActions === "function" ? descriptor.getActions : null,
+          getEgoNeighbors: typeof descriptor.getEgoNeighbors === "function" ? descriptor.getEgoNeighbors : null,
+          focusPaper: typeof descriptor.focusPaper === "function" ? descriptor.focusPaper : null,
           assetFolders: Array.isArray(descriptor.assetFolders) ? descriptor.assetFolders.slice() : [],
           getAssetFolders: typeof descriptor.getAssetFolders === "function" ? descriptor.getAssetFolders : null,
           registeredAt: new Date().toISOString(),
@@ -616,6 +646,27 @@
         plugins.set(id, entry);
         notify("register", entry);
         return entry;
+      },
+      getEgoNeighbors(keyOrQuery, opts = {}) {
+        for (const p of registry.listPlugins()) {
+          if (p && typeof p.getEgoNeighbors === "function") {
+            try {
+              const res = p.getEgoNeighbors(keyOrQuery, opts);
+              if (Array.isArray(res) && res.length) return res;
+            } catch (_) {}
+          }
+        }
+        return [];
+      },
+      focusPaper(keyOrQuery, opts = {}) {
+        for (const p of registry.listPlugins()) {
+          if (p && typeof p.focusPaper === "function") {
+            try {
+              return p.focusPaper(keyOrQuery, opts);
+            } catch (_) {}
+          }
+        }
+        return false;
       },
       unregisterPlugin(id) {
         const key = String(id || "").trim();

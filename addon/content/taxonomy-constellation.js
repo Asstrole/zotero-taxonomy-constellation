@@ -19,6 +19,7 @@
   let alive = false;
   let prefPaneID = null;
   let constellationWin = null;
+  let lastConstellationBundle = null;
   const menuListeners = [];
   const winKeyListeners = [];
   const uiChangeListeners = new Set();
@@ -656,10 +657,175 @@
     return null;
   }
 
+  function cacheConstellationBundle(bundle) {
+    if (!bundle || !bundle.corpus || !bundle.offlineGraph) return;
+    const isDemo = Boolean(bundle.isDemo || bundle.corpus.isDemo);
+    if (!isDemo || !lastConstellationBundle || lastConstellationBundle.isDemo) {
+      lastConstellationBundle = {
+        corpus: bundle.corpus,
+        offlineGraph: bundle.offlineGraph,
+        isDemo,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+    if (!isDemo) {
+      notifyUiListeners("constellation-updated");
+    }
+  }
+
+  function getCachedConstellationBundle({ includeDemo = false } = {}) {
+    try {
+      const conWin =
+        (constellationWin && !isDead(constellationWin) ? constellationWin : null) ||
+        Services.wm.getMostRecentWindow("tct-constellation-window");
+      const uiState = conWin && !isDead(conWin) && conWin.TaxonomyConstellationUI?.getState
+        ? conWin.TaxonomyConstellationUI.getState()
+        : null;
+      if (uiState && uiState.corpus && uiState.offlineGraph) {
+        const isDemo = Boolean(uiState.isDemo || uiState.corpus.isDemo);
+        if (!isDemo || includeDemo) {
+          return { corpus: uiState.corpus, offlineGraph: uiState.offlineGraph, isDemo, win: conWin };
+        }
+      }
+    } catch (_) {}
+    if (lastConstellationBundle && lastConstellationBundle.corpus && lastConstellationBundle.offlineGraph) {
+      if (!lastConstellationBundle.isDemo || includeDemo) return lastConstellationBundle;
+    }
+    return null;
+  }
+
+  function matchSourceInCorpus(corpus, keyOrQuery) {
+    if (!corpus || !Array.isArray(corpus.sources) || !keyOrQuery) return null;
+    const toks = new Set();
+    const addTok = (v) => {
+      const s = String(v || "").trim().toLowerCase();
+      if (!s) return;
+      toks.add(s);
+      const noAt = s.replace(/^@+/, "");
+      if (noAt) toks.add(noAt);
+    };
+    if (typeof keyOrQuery === "string") {
+      addTok(keyOrQuery);
+    } else if (typeof keyOrQuery === "object") {
+      addTok(keyOrQuery.sourceId);
+      addTok(keyOrQuery.itemKey);
+      addTok(keyOrQuery.zoteroItemKey);
+      addTok(keyOrQuery.key);
+      addTok(keyOrQuery.citekey);
+      addTok(keyOrQuery.title);
+    }
+    if (!toks.size) return null;
+    for (const s of corpus.sources) {
+      if (!s) continue;
+      for (const c of [s.sourceId, s.zoteroItemKey, s.citekey, s.displayAuthorYear, s.title]) {
+        if (!c) continue;
+        const low = String(c).trim().toLowerCase();
+        const noAt = low.replace(/^@+/, "");
+        if (toks.has(low) || toks.has(noAt)) return s;
+      }
+    }
+    return null;
+  }
+
+  function getEgoNeighbors(keyOrQuery, { limit = 5, includeDemo = false } = {}) {
+    const bundle = getCachedConstellationBundle({ includeDemo });
+    if (!bundle || !bundle.corpus || !bundle.offlineGraph) return [];
+    const matched = matchSourceInCorpus(bundle.corpus, keyOrQuery);
+    if (!matched) return [];
+
+    const srcById = new Map((bundle.corpus.sources || []).map((s) => [s.sourceId, s]));
+    const atomById = new Map((bundle.corpus.atoms || []).map((a) => [a.atomId, a]));
+    const priorityByKind = {
+      contradicts: 6,
+      friction: 5,
+      "swanson-abc": 5,
+      "gap-resolved": 4,
+      "gap-partial": 4,
+      converges: 3,
+      "direct-citation": 2,
+    };
+    const labelByKind = {
+      contradicts: "Dialectical Clash",
+      friction: "Dialectical Clash",
+      "swanson-abc": "Swanson Bridge",
+      "gap-resolved": "Gap → Finding",
+      "gap-partial": "Gap → Finding",
+      converges: "Method Twin",
+      "direct-citation": "Citation Link",
+    };
+
+    const byOther = new Map();
+    for (const e of bundle.offlineGraph.discoveryEdges || []) {
+      if (!e || (e.sourceA !== matched.sourceId && e.sourceB !== matched.sourceId)) continue;
+      const aIsSelf = e.sourceA === matched.sourceId;
+      const otherId = aIsSelf ? e.sourceB : e.sourceA;
+      if (!otherId || otherId === matched.sourceId) continue;
+      const otherSrc = srcById.get(otherId);
+      if (!otherSrc) continue;
+
+      const aidSelf = aIsSelf ? e.atomIdA || e.atomA : e.atomIdB || e.atomB;
+      const aidOther = aIsSelf ? e.atomIdB || e.atomB : e.atomIdA || e.atomA;
+      const atomSelf = aidSelf ? atomById.get(aidSelf) : null;
+      const atomOther = aidOther ? atomById.get(aidOther) : null;
+      const kind = String(e.kind || "converges");
+      const prio = priorityByKind[kind] || 1;
+      const score = Number(e.score) || 0;
+
+      const candidate = {
+        id: otherSrc.sourceId,
+        key: otherSrc.zoteroItemKey || otherSrc.citekey || otherSrc.sourceId,
+        itemKey: String(otherSrc.zoteroItemKey || "").trim(),
+        path: "",
+        citekey: String(otherSrc.citekey || "").replace(/^@+/, "").trim(),
+        title: String(otherSrc.title || otherSrc.displayAuthorYear || otherSrc.sourceId).trim(),
+        kind,
+        edgeType: labelByKind[kind] || "Constellation Link",
+        score,
+        quoteActive: String((atomSelf && atomSelf.verbatimQuote) || e.summary || "").trim(),
+        quoteNeighbor: String((atomOther && atomOther.verbatimQuote) || e.summary || "").trim(),
+        pageActive: String((atomSelf && atomSelf.pageLabel) || "").trim(),
+        pageNeighbor: String((atomOther && atomOther.pageLabel) || "").trim(),
+        summary: String(e.summary || e.title || "").trim(),
+        pivot: String(e.pivotB || "").trim(),
+        _prio: prio,
+      };
+      const prev = byOther.get(otherId);
+      if (!prev || candidate._prio > prev._prio || (candidate._prio === prev._prio && candidate.score > prev.score)) {
+        byOther.set(otherId, candidate);
+      }
+    }
+
+    const cap = Math.max(1, Math.min(10, Number(limit) || 5));
+    return [...byOther.values()]
+      .sort((a, b) => b._prio - a._prio || b.score - a.score || a.title.localeCompare(b.title))
+      .slice(0, cap)
+      .map(({ _prio, ...clean }) => clean);
+  }
+
+  function focusPaper(keyOrQuery, { parentWin = null } = {}) {
+    try {
+      const bundle = getCachedConstellationBundle({ includeDemo: true });
+      const matched = bundle ? matchSourceInCorpus(bundle.corpus, keyOrQuery) : null;
+      const conWin = openConstellationWindow({
+        scope: matched ? null : { kind: "selected" },
+        parentWin: parentWin || Zotero.getMainWindow(),
+      });
+      if (matched && conWin && !isDead(conWin) && conWin.TaxonomyConstellationUI?.focusSource) {
+        return Boolean(conWin.TaxonomyConstellationUI.focusSource(matched.sourceId));
+      }
+      return Boolean(conWin);
+    } catch (e) {
+      logError(e);
+      return false;
+    }
+  }
+
   function registerWithSuiteRegistry() {
     try {
       const reg = ZoteroHarvester.ensureResearcherSuiteRegistry(Zotero, "ResearcherSuiteRegistry");
-      reg.registerPlugin({
+      const getEgo = (keyOrQuery, opts) => getEgoNeighbors(keyOrQuery, opts);
+      const focusP = (keyOrQuery, opts) => focusPaper(keyOrQuery, opts);
+      const entry = reg.registerPlugin({
         id: "zotero-taxonomy-constellation",
         name: "Zotero Taxonomy Constellation",
         layer: 3,
@@ -667,6 +833,8 @@
         getHealth: () => getSuiteHealthStatus(),
         getPalette: () => resolveTaxonomy(),
         applyPalette: (slots) => applyPaletteLocally(slots),
+        getEgoNeighbors: getEgo,
+        focusPaper: focusP,
         getAssetFolders: () => [String(getPref("reportCollection", "🌌 Constellation Reports") || "🌌 Constellation Reports")],
         getActions: () => [
           {
@@ -683,6 +851,8 @@
           },
         ],
       });
+      if (entry && typeof entry.getEgoNeighbors !== "function") entry.getEgoNeighbors = getEgo;
+      if (entry && typeof entry.focusPaper !== "function") entry.focusPaper = focusP;
       const attachTriageChangeListener = () => {
         if (!unsubTriageCC && Zotero.TaxonomyTriage?.api?.onCommandCenterChange) {
           unsubTriageCC = Zotero.TaxonomyTriage.api.onCommandCenterChange((reason) => {
@@ -1580,6 +1750,9 @@
       getSelectedItems: getSelectedItemsSync,
       getActiveSelectedCollection,
       harvestScope,
+      cacheConstellationBundle,
+      getEgoNeighbors,
+      focusPaper,
       openAtomInZoteroReader,
       selectSourceInZotero,
       linkZoteroDcRelation,
@@ -1606,6 +1779,7 @@
       },
       async onShutdown() {
         alive = false;
+        lastConstellationBundle = null;
         unregisterFromSuiteRegistry();
         try {
           if (constellationWin && !isDead(constellationWin)) constellationWin.close();

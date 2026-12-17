@@ -2,6 +2,13 @@
 
 All notable changes to **Taxonomy Constellation for Zotero 7+** (`zotero-taxonomy-constellation@asstrole`) are documented in this file.
 
+## [1.1.1] — 2026-12-17
+
+### Added
+- **Live Taxonomy Radar Registry Bridge (`Zotero.ResearcherSuiteRegistry` v1.2):**
+  - Exposes read-only **`getEgoNeighbors(keyOrQuery)`** and **`focusPaper(keyOrQuery)`** on `Zotero.ResearcherSuiteRegistry` (and upgraded `ZoteroHarvester.ensureResearcherSuiteRegistry`), streaming live cross-corpus Swanson Bridges, Dialectical Clashes, Gap → Finding pairs, and paired verbatim Dual-Quotes directly into `zotero-taxonomy-triage v1.18.0`'s native Zotero 7 Item Pane **`📡 Taxonomy Radar`** section!
+  - Caches the latest non-demo harvested Constellation bundle in memory (cleared cleanly on shutdown) and adds `TaxonomyConstellationUI.focusSource(sourceId)` so clicking **`🌌 Constellation`** from the Item Pane Radar centers and inspects that exact paper.
+
 ## [1.1.0] — 2026-12-17
 
 ### Added & Hardened

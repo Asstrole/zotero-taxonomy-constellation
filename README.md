@@ -1,10 +1,15 @@
-# Taxonomy Constellation for Zotero 7+ (`v1.0.0`)
+# Taxonomy Constellation for Zotero 7+ (`v1.1.1`)
 
 **Layer 3 of the Asstrole Researcher Suite**: a local-first, verbatim-grounded **cross-corpus epistemic synthesis and blind-spot discovery plugin for Zotero 7 / 8+** — built for both **Zotero-only** and **hybrid Zotero + Obsidian** researchers, sharing a byte-identical pure-JS discovery engine (`constellation-core.js`) and visual writer (`visual-book-core.js`) with the sibling Researcher Suite plugins.
 
 ![Taxonomy Constellation for Zotero 7+ Architecture & Interactive OLED Canvas](docs/zotero-constellation-preview.svg)
 
 ---
+
+## What's New in `v1.1.1`
+
+- **📡 Live Zotero Item Pane Radar Bridge (`Zotero.ResearcherSuiteRegistry` v1.2):** Exposes read-only **`getEgoNeighbors(keyOrQuery)`** and **`focusPaper(keyOrQuery)`** on `Zotero.ResearcherSuiteRegistry` so `zotero-taxonomy-triage v1.18.0`'s native right-hand Item Pane **`📡 Taxonomy Radar`** lights up with live Swanson Bridges, Dialectical Clashes, and paired verbatim Dual-Quotes, and clicking **`🌌 Constellation`** focuses directly on that exact paper!
+- **👥 Shared Zotero Group Library Hardening (`v1.1.0`):** Live Group Capability Preflight (`Personal RW` / `Group Editable` / `Notes-Only` / `Read-Only`), OLED local export fallbacks, and `#group-methodology-pin` Lab Standard sync banner.
 
 ## Why Taxonomy Constellation in Zotero 7?
 

@@ -405,4 +405,17 @@ test("v1.1.0 group capability matrix, harvest libraryCaps, and #group-methodolog
   assert.equal(cmp.inSync, false);
   assert.equal(cmp.paletteDriftCount, 1);
   assert.equal(cmp.bannerLabel, "📌 Lab Standard v2.1 available");
+
+  // v1.1.1: Suite Registry adapter v1.2 exposes getEgoNeighbors & focusPaper
+  const regHost = {};
+  const reg = Harvester.ensureResearcherSuiteRegistry(regHost, "ResearcherSuiteRegistry");
+  assert.equal(reg.version, "1.2");
+  reg.registerPlugin({
+    id: "zotero-taxonomy-constellation",
+    layer: 3,
+    getEgoNeighbors: (q) => (q === "WORK1KEY" ? [{ citekey: "smith2024", kind: "swanson-abc" }] : []),
+    focusPaper: (q) => q === "WORK1KEY",
+  });
+  assert.equal(reg.getEgoNeighbors("WORK1KEY").length, 1);
+  assert.equal(reg.focusPaper("WORK1KEY"), true);
 });
