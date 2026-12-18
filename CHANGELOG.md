@@ -2,6 +2,16 @@
 
 All notable changes to **Taxonomy Constellation for Zotero 7+** (`zotero-taxonomy-constellation@asstrole`) are documented in this file.
 
+## [1.2.1] — 2026-12-18
+
+### Fixed
+- **Prevent Blank `"Zotero"` Dialog When Package Is Uninstalled or Changed on Disk (`bootstrap.js`, `taxonomy-constellation.js`, `constellation.js`):**
+  - Wrapped `shutdown()` in `try / catch / finally` so uninstall, disable, or upgrade always clears `Zotero.TaxonomyConstellation` and destroys `chromeHandle` without leaving a ghost runtime object in memory.
+  - Added `isWindowReachable()` pre-flight verification in `openConstellationWindow()` that checks `nsIChromeRegistry` and confirms the backing `.xpi` / file exists on disk before calling `openDialog()`, replacing blank `about:blank` windows with an actionable reinstall/restart alert.
+  - Anchored stay-open Constellation windows on `Zotero.getMainWindow()` (falling back to `parentWin` only when needed) so launching from Command Center creates a clean top-level window, and automatically closes/recreates any previously blank window shell.
+  - Added an OLED fallback diagnostic card in `constellation.js` `init()` if runtime arguments are unavailable or initialization throws.
+- **Fixed `listSavedSearches()` Zotero 7/8 `TypeError: all is not iterable` (`taxonomy-constellation.js`):** Switched to `Zotero.Searches.getByLibrary(libID)` with safe array/object normalization so opening Constellation emits zero console errors.
+
 ## [1.2.0] — 2026-12-18
 
 ### Added & Fixed

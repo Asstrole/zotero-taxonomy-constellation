@@ -985,9 +985,22 @@
     const libID = libraryID || getActiveLibraryID();
     const out = [];
     try {
-      const all = Zotero.Searches.getAll(libID) || [];
+      let raw = null;
+      if (typeof Zotero.Searches?.getByLibrary === "function") {
+        raw = Zotero.Searches.getByLibrary(libID);
+      } else if (typeof Zotero.Searches?.getAll === "function") {
+        raw = Zotero.Searches.getAll(libID);
+      }
+      const all = Array.isArray(raw)
+        ? raw
+        : raw && typeof raw.then !== "function" && typeof raw === "object"
+        ? typeof raw[Symbol.iterator] === "function"
+          ? [...raw]
+          : Object.values(raw)
+        : [];
       for (const s of all) {
         if (!s || s.deleted) continue;
+        if (s.libraryID != null && libID != null && Number(s.libraryID) !== Number(libID)) continue;
         out.push({
           id: s.id,
           key: s.key,
@@ -1496,27 +1509,78 @@
 
   // ── 9. Stay-Open Constellation Window Launcher ─────────────────────────────
 
+  function isConstellationWindowReachable() {
+    if (!alive) return false;
+    try {
+      const reg = Components.classes["@mozilla.org/chrome/chrome-registry;1"].getService(
+        Components.interfaces.nsIChromeRegistry
+      );
+      const resolved = reg.convertChromeURL(
+        Services.io.newURI("chrome://taxonomy-constellation/content/constellation.xhtml")
+      );
+      if (!resolved || !resolved.spec) return false;
+      const spec = String(resolved.spec);
+      if (spec.startsWith("jar:")) {
+        const innerSpec = spec.slice(4).split("!/")[0];
+        if (innerSpec.startsWith("file://")) {
+          const fUri = Services.io.newURI(innerSpec).QueryInterface(Components.interfaces.nsIFileURL);
+          if (!fUri.file || !fUri.file.exists()) return false;
+        }
+      } else if (spec.startsWith("file://")) {
+        const fUri = resolved.QueryInterface(Components.interfaces.nsIFileURL);
+        if (!fUri.file || !fUri.file.exists()) return false;
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   function openConstellationWindow({ scope = null, parentWin = null, focusSourceId = null, focusQuery = null } = {}) {
+    if (!isConstellationWindowReachable()) {
+      const alertHost =
+        (!isDead(Zotero.getMainWindow?.()) ? Zotero.getMainWindow() : null) ||
+        (!isDead(parentWin) ? parentWin : null);
+      try {
+        Services.prompt.alert(
+          alertHost,
+          "Taxonomy Constellation Unavailable",
+          "The Taxonomy Constellation plugin package is missing, uninstalled, or changed on disk. Reinstall zotero-taxonomy-constellation.xpi via Tools → Plugins and restart Zotero."
+        );
+      } catch (_) {}
+      return null;
+    }
+
     try {
       const existing =
         (constellationWin && !isDead(constellationWin) ? constellationWin : null) ||
         Services.wm.getMostRecentWindow("tct-constellation-window");
       if (existing && !isDead(existing)) {
-        existing.focus();
-        if ((focusSourceId || focusQuery) && existing.TaxonomyConstellationUI?.queueFocus) {
-          existing.TaxonomyConstellationUI.queueFocus(focusQuery, focusSourceId);
+        const hasLoadedDoc = Boolean(existing.document?.getElementById("tct-root"));
+        if (!hasLoadedDoc) {
+          try {
+            existing.close();
+          } catch (_) {}
+          constellationWin = null;
+        } else {
+          existing.focus();
+          if ((focusSourceId || focusQuery) && existing.TaxonomyConstellationUI?.queueFocus) {
+            existing.TaxonomyConstellationUI.queueFocus(focusQuery, focusSourceId);
+          }
+          if (scope && existing.TaxonomyConstellationUI?.loadScope) {
+            existing.TaxonomyConstellationUI.loadScope(scope);
+          } else if (focusSourceId && existing.TaxonomyConstellationUI?.focusSource) {
+            existing.TaxonomyConstellationUI.focusSource(focusSourceId);
+          }
+          constellationWin = existing;
+          return existing;
         }
-        if (scope && existing.TaxonomyConstellationUI?.loadScope) {
-          existing.TaxonomyConstellationUI.loadScope(scope);
-        } else if (focusSourceId && existing.TaxonomyConstellationUI?.focusSource) {
-          existing.TaxonomyConstellationUI.focusSource(focusSourceId);
-        }
-        constellationWin = existing;
-        return existing;
       }
     } catch (_) {}
 
-    const win = parentWin || Zotero.getMainWindow();
+    const mainWin = Zotero.getMainWindow?.();
+    const win = (!isDead(mainWin) ? mainWin : null) || (!isDead(parentWin) ? parentWin : null);
+    if (!win) return null;
     const io = {
       api: Zotero.TaxonomyConstellation?.api || null,
       ConstellationCore,
@@ -1792,6 +1856,7 @@
       saveSynthesisReportAsZoteroNote,
       saveSerendipityHypothesisAsZoteroNote,
       openConstellationWindow,
+      isWindowReachable: isConstellationWindowReachable,
       showProgressNote,
     },
     hooks: {

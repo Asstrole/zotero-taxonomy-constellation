@@ -183,15 +183,57 @@ window.TaxonomyConstellationUI = (function () {
 
   // ── Lifecycle ──────────────────────────────────────────────────────────────
 
+  function renderInitFallback(title, detail) {
+    try {
+      const host = rootEl || document.getElementById("tct-root");
+      if (!host) return;
+      clearEl(host);
+      const wrap = h("div", {
+        style: {
+          padding: "28px",
+          maxWidth: "640px",
+          margin: "48px auto",
+          background: "#0d111a",
+          border: "1px solid #2b3448",
+          borderRadius: "12px",
+          color: "#e6edf3",
+          fontFamily: "system-ui, sans-serif",
+        },
+      });
+      wrap.appendChild(h("h2", { style: { margin: "0 0 10px 0", fontSize: "17px" } }, `🌌 ${title}`));
+      wrap.appendChild(
+        h(
+          "p",
+          { style: { margin: "0 0 14px 0", color: "#9aa6bc", lineHeight: "1.5" } },
+          detail || "Restart Zotero or reinstall Taxonomy Constellation via Tools → Plugins."
+        )
+      );
+      const closeBtn = h(
+        "button",
+        { type: "button", cls: "tct-btn is-primary" },
+        "Close Window"
+      );
+      closeBtn.addEventListener("click", () => window.close());
+      wrap.appendChild(closeBtn);
+      host.appendChild(wrap);
+    } catch (_) {}
+  }
+
   function init() {
     try {
       io = (window.arguments && window.arguments[0]) || {};
-      api = io.api || io.Zotero?.TaxonomyConstellation?.api || null;
+      const fallbackZotero = io.Zotero || window.opener?.Zotero || null;
+      api = io.api || fallbackZotero?.TaxonomyConstellation?.api || null;
       Core = io.ConstellationCore || api?.ConstellationCore || null;
-      if (!api || !Core) return;
-
       rootEl = document.getElementById("tct-root");
       if (!rootEl) return;
+      if (!api || !Core) {
+        renderInitFallback(
+          "Taxonomy Constellation could not attach to Zotero runtime",
+          "The plugin was reloaded, uninstalled, or updated while Zotero was running. Close this window and restart Zotero (or reinstall via Tools → Plugins)."
+        );
+        return;
+      }
 
       state.theme = String(api.getPref("canvas.theme", "dark") || "dark") === "light" ? "light" : "dark";
       state.recursive = api.getPref("recursiveSubcollections", true) !== false;
@@ -220,6 +262,10 @@ window.TaxonomyConstellationUI = (function () {
       loadScope(initial);
     } catch (e) {
       io?.Zotero?.logError?.(e);
+      renderInitFallback(
+        "Taxonomy Constellation failed to initialize",
+        `${e && e.message ? e.message : String(e)}. Close this window and restart Zotero.`
+      );
     }
   }
 

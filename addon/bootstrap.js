@@ -67,12 +67,20 @@ async function shutdown({ id, version, rootURI }, reason) {
   if (reason === APP_SHUTDOWN) {
     return;
   }
-  await Zotero.TaxonomyConstellation?.hooks?.onShutdown();
-  delete Zotero.TaxonomyConstellation;
-
-  if (chromeHandle) {
-    chromeHandle.destruct();
-    chromeHandle = null;
+  try {
+    await Zotero.TaxonomyConstellation?.hooks?.onShutdown();
+  } catch (e) {
+    try {
+      Zotero.logError(e);
+    } catch (_) {}
+  } finally {
+    delete Zotero.TaxonomyConstellation;
+    if (chromeHandle) {
+      try {
+        chromeHandle.destruct();
+      } catch (_) {}
+      chromeHandle = null;
+    }
   }
 }
 
