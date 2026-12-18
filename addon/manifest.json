@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Taxonomy Constellation",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Layer 3 cross-corpus epistemic synthesis for Zotero 7+: interactive OLED UV-Blacklight canvas, offline Swanson A-B-C bridges, Gap-to-Finding & Friction detectors, Serendipity Dice, Reviewer #2, Panoramic SVG/PDF Murals & Advisor Briefs.",
   "homepage_url": "https://github.com/Asstrole/zotero-taxonomy-constellation",
   "author": "Asstrole",

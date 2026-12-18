@@ -1021,7 +1021,7 @@ window.TaxonomyConstellationUI = (function () {
         title: `Click to toggle cluster "${comm.label}" (${cnt} work${cnt === 1 ? "" : "s"})`,
       });
       appendDot(btn, palette[idx % palette.length]);
-      btn.appendChild(document.createTextNode(`${String(comm.label || comm.clusterId).slice(0, 22)} (${cnt})`));
+      btn.appendChild(document.createTextNode(`${String(comm.label || comm.clusterId).slice(0, 34)} (${cnt})`));
       btn.addEventListener("click", () => {
         if (state.selectedClusters === null) {
           state.selectedClusters = new Set([comm.clusterId]);
@@ -1307,8 +1307,9 @@ window.TaxonomyConstellationUI = (function () {
       ctx.restore();
     }
 
-    // 2. Curved Discovery Edges
+    // 2. Curved Discovery Edges (stroke arcs first, then collision-guarded midpoint pills)
     const edges = getVisibleEdges();
+    const pendingPills = [];
     for (const e of edges) {
       const nA = nodeById.get(e.sourceA);
       const nB = nodeById.get(e.sourceB);
@@ -1349,29 +1350,65 @@ window.TaxonomyConstellationUI = (function () {
       ctx.moveTo(x1, y1);
       ctx.quadraticCurveTo(cx, cy, x2, y2);
       ctx.stroke();
+      ctx.restore();
 
       if ((uv && e.isInvisible) || selected || e.kind === "swanson-abc") {
         const mx = 0.25 * x1 + 0.5 * cx + 0.25 * x2;
         const my = 0.25 * y1 + 0.5 * cy + 0.25 * y2;
         const pillLabel = e.pivotB ? String(e.pivotB).slice(0, 22) : gram.badge;
         if (pillLabel) {
-          ctx.shadowBlur = 0;
-          ctx.setLineDash([]);
-          ctx.font = "700 10.5px Inter, sans-serif";
-          const tw = ctx.measureText(pillLabel).width + 12;
-          ctx.fillStyle = isDark ? "#0c1018" : "#ffffff";
-          ctx.strokeStyle = gram.color;
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          if (typeof ctx.roundRect === "function") ctx.roundRect(mx - tw / 2, my - 9, tw, 18, 9);
-          else ctx.rect(mx - tw / 2, my - 9, tw, 18);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = isDark ? "#f8fafc" : "#0f172a";
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText(pillLabel, mx, my);
+          pendingPills.push({
+            mx,
+            my,
+            pillLabel,
+            color: gram.color,
+            alpha,
+            selected,
+            score: Number(e.score) || 0,
+          });
         }
+      }
+    }
+
+    // 2a. Draw collision-guarded midpoint pills (selected edge always wins)
+    if (pendingPills.length) {
+      pendingPills.sort((a, b) => (b.selected ? 1 : 0) - (a.selected ? 1 : 0) || b.score - a.score);
+      const placedPillBoxes = [];
+      ctx.save();
+      ctx.font = "700 10.5px Inter, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      for (const p of pendingPills) {
+        const tw = ctx.measureText(p.pillLabel).width + 12;
+        const th = 18;
+        const bx = p.mx - tw / 2;
+        const by = p.my - th / 2;
+        const padX = 5;
+        const padY = 4;
+        const collides =
+          !p.selected &&
+          placedPillBoxes.some(
+            (b) =>
+              bx - padX < b.x + b.w &&
+              bx + tw + padX > b.x &&
+              by - padY < b.y + b.h &&
+              by + th + padY > b.y
+          );
+        if (collides) continue;
+        placedPillBoxes.push({ x: bx, y: by, w: tw, h: th });
+        ctx.globalAlpha = p.alpha;
+        ctx.shadowBlur = 0;
+        ctx.setLineDash([]);
+        ctx.fillStyle = isDark ? "#0c1018" : "#ffffff";
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = p.selected ? 1.8 : 1.2;
+        ctx.beginPath();
+        if (typeof ctx.roundRect === "function") ctx.roundRect(bx, by, tw, th, 9);
+        else ctx.rect(bx, by, tw, th);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = isDark ? "#f8fafc" : "#0f172a";
+        ctx.fillText(p.pillLabel, p.mx, p.my);
       }
       ctx.restore();
     }

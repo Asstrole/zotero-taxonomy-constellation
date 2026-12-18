@@ -2,6 +2,12 @@
 
 All notable changes to **Taxonomy Constellation for Zotero 7+** (`zotero-taxonomy-constellation@asstrole`) are documented in this file.
 
+## [1.2.2] — 2026-12-18
+
+### Fixed & Improved
+- **Eliminated Flatpak / Linux Portal Hang on `Open PDF Page in Zotero ↗` & `Select in Zotero` (`taxonomy-constellation.js`):** Replaced all `Zotero.launchURL("zotero://...")` fallbacks with a pure in-process `openZoteroUriInProcess()` resolver (`Zotero.Reader.open()` / `ZoteroPane.selectItem()` with full Group Library support via `Zotero.Groups.getLibraryIDFromGroupID()`). Demo Corpus passages now return cleanly to show the in-app toast instead of triggering an OS `"Open with system?"` dialog that could deadlock Flatpak Zotero.
+- **Collision-Guarded Canvas Edge-Pill Labels & Unclipped Toolbar Labels (`constellation.js`, `constellation.css`):** Added a 2D bounding-box collision pass after stroking discovery arcs so floating Swanson/Friction/Gap pills never stack on top of one another (selected arc always wins), widened cluster pill labels to 34 chars, and widened `.tct-search-input` to `225px` so placeholder text never clips.
+
 ## [1.2.1] — 2026-12-18
 
 ### Fixed

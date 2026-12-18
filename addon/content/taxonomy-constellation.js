@@ -1081,6 +1081,57 @@
     }
   }
 
+  async function openZoteroUriInProcess(rawUri) {
+    const uri = String(rawUri || "").trim();
+    if (!/^zotero:\/\//i.test(uri)) return false;
+    try {
+      const m = uri.match(/^zotero:\/\/(open-pdf|select)\/(library|groups\/(\d+))\/items\/([A-Z0-9]+)(?:\?([^#]*))?/i);
+      if (!m) return false;
+      const mode = m[1].toLowerCase();
+      const groupID = m[3] ? Number(m[3]) : null;
+      const itemKey = m[4];
+      const qs = m[5] || "";
+      let libID = Zotero.Libraries.userLibraryID;
+      if (groupID && Zotero.Groups?.getLibraryIDFromGroupID) {
+        try {
+          const gLib = Zotero.Groups.getLibraryIDFromGroupID(groupID);
+          if (gLib) libID = gLib;
+        } catch (_) {}
+      }
+      const item = await Zotero.Items.getByLibraryAndKeyAsync(libID, itemKey);
+      if (!item || item.deleted) return false;
+
+      if (mode === "open-pdf" && Zotero.Reader && typeof Zotero.Reader.open === "function") {
+        const params = new URLSearchParams(qs);
+        const annKey = params.get("annotation") || "";
+        const pageNum = Number(params.get("page"));
+        const location = annKey
+          ? { annotationKey: annKey }
+          : Number.isFinite(pageNum) && pageNum >= 1
+          ? { pageIndex: Math.max(0, Math.floor(pageNum) - 1) }
+          : undefined;
+        const reader = await Zotero.Reader.open(item.id, location, { openInBackground: false });
+        if (reader && typeof reader.navigate === "function" && location) {
+          try {
+            await reader.navigate(location);
+          } catch (_) {}
+        }
+        Zotero.getMainWindow()?.focus?.();
+        return true;
+      }
+
+      const zp = getActiveMainPane();
+      if (zp && typeof zp.selectItem === "function") {
+        await zp.selectItem(item.id);
+        Zotero.getMainWindow()?.focus?.();
+        return true;
+      }
+    } catch (e) {
+      logError(e);
+    }
+    return false;
+  }
+
   async function openAtomInZoteroReader(atom, source = null) {
     if (!atom) return false;
     const attKey = atom.locator?.zoteroAttachmentKey || "";
@@ -1106,18 +1157,15 @@
           Zotero.getMainWindow()?.focus?.();
           return true;
         } catch (e) {
-          log(`Reader.open fallback to URI: ${e.message || e}`);
+          log(`Reader.open in-process fallback: ${e.message || e}`);
         }
       }
     }
 
-    if (pdfUri) {
-      try {
-        Zotero.launchURL(pdfUri);
-        return true;
-      } catch (e) {
-        logError(e);
-      }
+    // Never hand zotero:// URIs to Zotero.launchURL() (triggers OS portal re-entry hang on Flatpak/Linux)
+    if (pdfUri && /^zotero:\/\//i.test(String(pdfUri).trim())) {
+      const opened = await openZoteroUriInProcess(pdfUri);
+      if (opened) return true;
     }
     if (source?.zotero?.parentKey) {
       return await selectSourceInZotero(source);
@@ -1138,8 +1186,9 @@
       }
     }
     if (source?.zotero?.parentKey) {
-      Zotero.launchURL(`zotero://select/${source.zotero.libPath || "library"}/items/${source.zotero.parentKey}`);
-      return true;
+      return await openZoteroUriInProcess(
+        `zotero://select/${source.zotero.libPath || "library"}/items/${source.zotero.parentKey}`
+      );
     }
     return false;
   }
