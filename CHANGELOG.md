@@ -2,6 +2,12 @@
 
 All notable changes to **Taxonomy Constellation for Zotero 7+** (`zotero-taxonomy-constellation@asstrole`) are documented in this file.
 
+## [1.1.4] — 2026-12-18
+
+### Added
+- **Consistent Suite Brand Title Bar:** Added a crisp top brand header (`🌌 Taxonomy Constellation` + live works/atoms/clusters/mode emerald status pill) matching `Researcher Suite Command Center` and Obsidian Constellation `1.4.0`.
+- **Canonical Core Sync (`constellation-core.js`, synced `cmp -s` with Obsidian `1.4.0`):** `buildStarterDemoCorpus()` now exports `demoNotes` alongside `corpus`, `offlineGraph`, and `activeProfiles`.
+
 ## [1.1.3] — 2026-12-17
 
 ### Fixed

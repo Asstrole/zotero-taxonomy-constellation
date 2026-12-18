@@ -6602,7 +6602,7 @@
       { scopeLabel: "Human-AI Trust Starter Demo (8 CC-BY Papers)", vaultName: "DemoVault" }
     );
     const offlineGraph = analyzeCorpusOffline(corpus);
-    return { corpus, offlineGraph, activeProfiles: profiles };
+    return { corpus, offlineGraph, activeProfiles: profiles, demoNotes: markdownNotes };
   }
 
   // ── 5. Deterministic Canvas Layout (`computeConstellationLayout`) ─────────

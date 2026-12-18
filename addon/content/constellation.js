@@ -55,6 +55,7 @@ window.TaxonomyConstellationUI = (function () {
   };
 
   let rootEl = null;
+  let brandPillEl = null;
   let headerEl = null;
   let scopeSelectEl = null;
   let recursiveCheckEl = null;
@@ -314,6 +315,16 @@ window.TaxonomyConstellationUI = (function () {
 
   function buildShell() {
     clearEl(rootEl);
+
+    // 0. Consistent Suite Brand Header Bar (mirrors Researcher Suite Command Center)
+    const brandBar = h("div", { cls: "tct-brand-bar" });
+    const brandLeft = h("div", { cls: "tct-brand-left" });
+    brandLeft.appendChild(h("h2", { cls: "tct-brand-title" }, "🌌 Taxonomy Constellation"));
+    brandPillEl = h("span", { cls: "tct-brand-pill" }, "Loading corpus…");
+    brandLeft.appendChild(brandPillEl);
+    brandBar.appendChild(brandLeft);
+    brandBar.appendChild(h("span", { cls: "tct-brand-sub" }, "Cross-Corpus Epistemic Synthesis"));
+    rootEl.appendChild(brandBar);
 
     // 1. Top Toolbar
     headerEl = h("div", { cls: "tct-header" });
@@ -739,6 +750,13 @@ window.TaxonomyConstellationUI = (function () {
     const c = state.corpus;
     const g = state.offlineGraph;
     if (!c || !g) return;
+
+    if (brandPillEl) {
+      const clusters = Array.isArray(g.communities) ? g.communities.length : 0;
+      const modeTag = state.mode === "epoche" ? "Epoché" : state.mode === "objective" ? "Track A" : "Unified";
+      const demoTag = state.isDemo ? " · Starter Demo" : "";
+      brandPillEl.textContent = `${c.sources.length} work${c.sources.length === 1 ? "" : "s"} · ${c.atoms.length} atom${c.atoms.length === 1 ? "" : "s"} · ${clusters} cluster${clusters === 1 ? "" : "s"} · ${modeTag}${demoTag}`;
+    }
 
     if (healthBadgeEl) {
       const r2 = g.reviewer2;
