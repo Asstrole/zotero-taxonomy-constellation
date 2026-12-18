@@ -6293,7 +6293,6 @@
         body: JSON.stringify({
           model: String(cfg.model || "claude-sonnet-5-5").trim(),
           max_tokens: 16384,
-          temperature: 0.2,
           system: `${prompt.system}\n\n${prompt.jsonExample || ""}`,
           messages: [{ role: "user", content: prompt.user }],
         }),
@@ -6334,11 +6333,31 @@
       };
     }
 
-    const res = await http(Object.assign({ responseType: "text" }, req));
-    const status = res && typeof res.status === "number" ? res.status : 0;
+    let res = await http(Object.assign({ responseType: "text" }, req));
+    let status = res && typeof res.status === "number" ? res.status : 0;
     let parsed = res && res.json ? res.json : null;
     if (!parsed && res && typeof res.text === "string") {
       try { parsed = JSON.parse(res.text); } catch (_) { parsed = null; }
+    }
+    if (status === 400 || status === 422) {
+      const errTxt = (parsed && parsed.error && (parsed.error.message || JSON.stringify(parsed.error))) || (res && res.text) || "";
+      if (/temperature/i.test(errTxt) && /(deprecat|unsupport|not\s+support|does\s+not\s+support|invalid|unrecognized|not\s+allowed|forbidden)/i.test(errTxt)) {
+        try {
+          const obj = JSON.parse(req.body);
+          let changed = false;
+          if (obj && Object.prototype.hasOwnProperty.call(obj, "temperature")) { delete obj.temperature; changed = true; }
+          if (obj && obj.generationConfig && Object.prototype.hasOwnProperty.call(obj.generationConfig, "temperature")) { delete obj.generationConfig.temperature; changed = true; }
+          if (changed) {
+            req.body = JSON.stringify(obj);
+            res = await http(Object.assign({ responseType: "text" }, req));
+            status = res && typeof res.status === "number" ? res.status : 0;
+            parsed = res && res.json ? res.json : null;
+            if (!parsed && res && typeof res.text === "string") {
+              try { parsed = JSON.parse(res.text); } catch (_) { parsed = null; }
+            }
+          }
+        } catch (_) {}
+      }
     }
     if (status < 200 || status >= 300) {
       const msg = (parsed && parsed.error && (parsed.error.message || JSON.stringify(parsed.error))) || `HTTP ${status}`;

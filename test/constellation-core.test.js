@@ -900,3 +900,31 @@ test("v1.0.1: Offline engine stays fast (< 600 ms) on dense multi-cluster corpor
   const html = Core.renderStandaloneAdvisorBriefHTML({ corpus: Core.buildStarterDemoCorpus().corpus });
   assert.ok(html.includes("color-scheme:dark;"), "Advisor Brief must declare color-scheme:dark on :root");
 });
+
+test("v1.1.3 Anthropic callLLM omits deprecated temperature and auto-retries when any model rejects temperature", async () => {
+  let anthSent = null;
+  const outAnth = await Core.callLLM(
+    { provider: "anthropic", apiKey: "sk-ant-test", model: "claude-sonnet-5-5" },
+    { system: "Sys", user: "Usr", jsonExample: '{"ok":true}' },
+    async (req) => {
+      anthSent = JSON.parse(req.body);
+      return { status: 200, json: { content: [{ type: "text", text: '{"ok":true}' }] } };
+    }
+  );
+  assert.equal(outAnth, '{"ok":true}');
+  assert.equal(Object.prototype.hasOwnProperty.call(anthSent, "temperature"), false, "Anthropic /v1/messages omits temperature");
+
+  const oaiBodies = [];
+  const outOai = await Core.callLLM(
+    { provider: "openai", baseURL: "https://api.openai.com/v1", apiKey: "k", model: "o3-mini" },
+    { system: "Sys", user: "Usr", jsonExample: '{"ok":true}' },
+    async (req) => {
+      oaiBodies.push(JSON.parse(req.body));
+      if (oaiBodies.length === 1) return { status: 400, json: { error: { message: "temperature is deprecated for this model" } } };
+      return { status: 200, json: { choices: [{ message: { content: '{"ok":true}' } }] } };
+    }
+  );
+  assert.equal(outOai, '{"ok":true}');
+  assert.equal(oaiBodies.length, 2);
+  assert.equal(Object.prototype.hasOwnProperty.call(oaiBodies[1], "temperature"), false);
+});

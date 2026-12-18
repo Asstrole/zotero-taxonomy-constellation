@@ -2,6 +2,12 @@
 
 All notable changes to **Taxonomy Constellation for Zotero 7+** (`zotero-taxonomy-constellation@asstrole`) are documented in this file.
 
+## [1.1.3] — 2026-12-17
+
+### Fixed
+- **Anthropic Claude `temperature` Compatibility Hotfix (`constellation-core.js`, synced `cmp -s` with Obsidian `1.3.1`):**
+  - Removed hardcoded `temperature: 0.2` from Anthropic `/v1/messages` requests so newer Claude models (e.g., `claude-sonnet-5-5`) no longer fail with HTTP 400 (`temperature is deprecated for this model`), and added an automatic 1-shot retry without `temperature` for any provider/model that rejects it.
+
 ## [1.1.2] — 2026-12-17
 
 ### Fixed
