@@ -928,3 +928,13 @@ test("v1.1.3 Anthropic callLLM omits deprecated temperature and auto-retries whe
   assert.equal(oaiBodies.length, 2);
   assert.equal(Object.prototype.hasOwnProperty.call(oaiBodies[1], "temperature"), false);
 });
+
+test("v1.2.0 renderConstellationBentoBannerSVG emits valid pure-vector dark and light Bento graphics with zero NaN or flowers", () => {
+  for (const theme of ["dark", "light"]) {
+    const svg = Core.renderConstellationBentoBannerSVG({ theme });
+    assert.ok(svg.startsWith("<svg ") && svg.endsWith("</svg>"));
+    assert.ok(svg.includes('viewBox="0 0 144 56"'));
+    assert.ok(!svg.includes("NaN"));
+    assert.ok(!svg.includes("\u{1F338}"));
+  }
+});

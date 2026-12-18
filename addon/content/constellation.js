@@ -27,6 +27,9 @@ window.TaxonomyConstellationUI = (function () {
     recursive: true,
     clusterFilter: "",
     slotFilter: "",
+    selectedClusters: null, // null = All On, Set (size 0 = Blank Canvas / All Off, size > 0 = subset)
+    selectedSlots: null, // null = All On, Set (size 0 = Blank Canvas / All Off, size > 0 = subset)
+    clustersExpanded: false,
     searchQuery: "",
     yearBounds: [2015, 2026],
     yearMax: 2026,
@@ -56,8 +59,13 @@ window.TaxonomyConstellationUI = (function () {
 
   let rootEl = null;
   let brandPillEl = null;
+  let bannerSvgHostEl = null;
   let headerEl = null;
   let scopeSelectEl = null;
+  let scopeMenuEl = null;
+  let scopePickerWrapEl = null;
+  let scopeSelectValue = "demo";
+  let onDocClickCloseScope = null;
   let recursiveCheckEl = null;
   let btnTrackA = null;
   let btnTrackB = null;
@@ -227,6 +235,31 @@ window.TaxonomyConstellationUI = (function () {
     window.removeEventListener("keydown", onWindowKeyDown);
     window.removeEventListener("keyup", onWindowKeyUp);
     window.removeEventListener("blur", onWindowBlur);
+    if (onDocClickCloseScope) {
+      document.removeEventListener("click", onDocClickCloseScope);
+      onDocClickCloseScope = null;
+    }
+  }
+
+  function renderBentoBannerGraphic() {
+    if (!bannerSvgHostEl || !Core || typeof Core.renderConstellationBentoBannerSVG !== "function") return;
+    clearEl(bannerSvgHostEl);
+    if (typeof DOMParser !== "function") return;
+    try {
+      const parsed = new DOMParser().parseFromString(
+        Core.renderConstellationBentoBannerSVG({ theme: state.theme }),
+        "image/svg+xml"
+      );
+      const svgRoot = parsed && parsed.documentElement;
+      if (svgRoot && svgRoot.nodeName && svgRoot.nodeName.toLowerCase() === "svg") {
+        bannerSvgHostEl.appendChild(document.importNode(svgRoot, true));
+      }
+    } catch (_) {}
+  }
+
+  function closeScopeMenu() {
+    if (scopeMenuEl) scopeMenuEl.classList.add("is-hidden");
+    if (scopeSelectEl) scopeSelectEl.setAttribute("aria-expanded", "false");
   }
 
   function applyTheme(theme) {
@@ -240,15 +273,22 @@ window.TaxonomyConstellationUI = (function () {
     if (themeBtn) {
       themeBtn.textContent = state.theme === "dark" ? "☀️ Light" : "🌙 OLED Dark";
     }
+    renderBentoBannerGraphic();
     api?.setPref?.("canvas.theme", state.theme);
   }
 
   // ── Keyboard Shortcuts (Shift UV Blacklight, Alt+Shift+E Atelier, Escape) ──
 
   function onWindowKeyDown(ev) {
-    if (ev.key === "Escape" && modalEl) {
-      closeModal();
-      return;
+    if (ev.key === "Escape") {
+      if (scopeMenuEl && !scopeMenuEl.classList.contains("is-hidden")) {
+        closeScopeMenu();
+        return;
+      }
+      if (modalEl) {
+        closeModal();
+        return;
+      }
     }
     if (ev.altKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && String(ev.key || "").toUpperCase() === "E") {
       api.unlockAtelierThemes({ win: window, silent: false });
@@ -316,30 +356,75 @@ window.TaxonomyConstellationUI = (function () {
   function buildShell() {
     clearEl(rootEl);
 
-    // 0. Consistent Suite Brand Header Bar (mirrors Researcher Suite Command Center)
+    // 0. Suite-Unified Brand + Action Header (cursor-aligned swap with Researcher Suite Command Center)
     const brandBar = h("div", { cls: "tct-brand-bar" });
+    const brandTop = h("div", { cls: "tct-brand-top" });
     const brandLeft = h("div", { cls: "tct-brand-left" });
-    brandLeft.appendChild(h("h2", { cls: "tct-brand-title" }, "🌌 Taxonomy Constellation"));
+    brandLeft.appendChild(h("h2", { cls: "tct-brand-title" }, "Taxonomy Constellation"));
     brandPillEl = h("span", { cls: "tct-brand-pill" }, "Loading corpus…");
     brandLeft.appendChild(brandPillEl);
-    brandBar.appendChild(brandLeft);
-    brandBar.appendChild(h("span", { cls: "tct-brand-sub" }, "Cross-Corpus Epistemic Synthesis"));
-    rootEl.appendChild(brandBar);
+    brandTop.appendChild(brandLeft);
+    brandTop.appendChild(h("span", { cls: "tct-brand-sub" }, "Cross-Corpus Epistemic Synthesis"));
+    brandBar.appendChild(brandTop);
 
-    // 1. Top Toolbar
+    // 1. Primary Action Bar — 🎛️ Command Center sits first left-aligned to swap in-place with Command Center's 🌌 Constellation button
     headerEl = h("div", { cls: "tct-header" });
     const leftGrp = h("div", { cls: "tct-row" });
 
-    scopeSelectEl = h("select", { id: "tct-scope-select", cls: "tct-select", title: "Choose Zotero corpus scope" });
-    scopeSelectEl.addEventListener("change", () => {
-      const picked = scopeEntries.find((e) => e.id === scopeSelectEl.value);
-      if (picked) {
-        const sc = Object.assign({}, picked.scope);
-        if (sc.kind === "collection") sc.recursive = state.recursive;
-        loadScope(sc);
+    const ccBtn = h(
+      "button",
+      { id: "tct-cc-btn", cls: "tct-btn tct-btn-cc-swap", type: "button", title: "Open Zotero Researcher Suite Command Center (cursor-aligned swap)" },
+      "🎛️ Command Center"
+    );
+    ccBtn.addEventListener("click", () => api.openCommandCenter("objectives", window));
+    leftGrp.appendChild(ccBtn);
+
+    // Opaque Custom Scope Picker Dropdown (eliminates Gecko/Wayland transparent native <select> popup glitch)
+    scopePickerWrapEl = h("div", { cls: "tct-scope-picker" });
+    scopeSelectEl = h(
+      "button",
+      {
+        id: "tct-scope-select",
+        cls: "tct-select tct-scope-trigger",
+        type: "button",
+        "aria-haspopup": "listbox",
+        "aria-expanded": "false",
+        title: "Choose Zotero corpus scope",
+      },
+      "🧪 60-Second CC-BY Demo Corpus (8 Papers)"
+    );
+    Object.defineProperty(scopeSelectEl, "value", {
+      configurable: true,
+      get: () => scopeSelectValue,
+      set: (val) => {
+        scopeSelectValue = String(val || "demo");
+        const found = scopeEntries.find((e) => e.id === scopeSelectValue);
+        if (found) updateScopeTriggerLabel(found.label);
+      },
+    });
+    scopeMenuEl = h("div", { id: "tct-scope-menu", cls: "tct-scope-menu is-hidden", role: "listbox" });
+    scopeSelectEl.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const opening = scopeMenuEl.classList.contains("is-hidden");
+      if (opening) {
+        populateScopePicker(scopeSelectValue);
+        scopeMenuEl.classList.remove("is-hidden");
+        scopeSelectEl.setAttribute("aria-expanded", "true");
+      } else {
+        closeScopeMenu();
       }
     });
-    leftGrp.appendChild(scopeSelectEl);
+    scopePickerWrapEl.appendChild(scopeSelectEl);
+    scopePickerWrapEl.appendChild(scopeMenuEl);
+    leftGrp.appendChild(scopePickerWrapEl);
+
+    if (onDocClickCloseScope) document.removeEventListener("click", onDocClickCloseScope);
+    onDocClickCloseScope = (ev) => {
+      if (scopePickerWrapEl && !scopePickerWrapEl.contains(ev.target)) {
+        closeScopeMenu();
+      }
+    };
+    document.addEventListener("click", onDocClickCloseScope);
 
     const recLbl = h("label", { cls: "tct-check-inline", title: "Include subcollections when harvesting a Zotero Collection" });
     recursiveCheckEl = h("input", { id: "tct-recursive-cb", type: "checkbox" });
@@ -357,7 +442,7 @@ window.TaxonomyConstellationUI = (function () {
 
     const reBtn = h("button", { id: "tct-reanalyze-btn", cls: "tct-btn", type: "button", title: "Re-harvest and re-analyze active scope offline" }, "🔄 Re-Analyze");
     reBtn.addEventListener("click", () => {
-      populateScopePicker(scopeSelectEl.value);
+      populateScopePicker(scopeSelectValue);
       if (state.currentScope) loadScope(Object.assign({}, state.currentScope, { recursive: state.recursive }));
     });
     leftGrp.appendChild(reBtn);
@@ -394,6 +479,7 @@ window.TaxonomyConstellationUI = (function () {
     const rev2Btn = h("button", { id: "tct-rev2-btn", cls: "tct-btn", type: "button", title: "Reviewer #2: deterministic 6-metric audit + optional hostile referee AI Q&A" }, "🦉 Reviewer #2");
     rev2Btn.addEventListener("click", () => {
       state.drawerMode = "reviewer2";
+      renderEdgeTypePills();
       renderDrawer();
     });
     rightGrp.appendChild(rev2Btn);
@@ -401,10 +487,6 @@ window.TaxonomyConstellationUI = (function () {
     const aiBtn = h("button", { id: "tct-ai-btn", cls: "tct-btn", type: "button", title: "Optional grounded AI synthesis (Gemini / Claude / Local Ollama)" }, "✨ AI Synthesis");
     aiBtn.addEventListener("click", openConfirmAiModal);
     rightGrp.appendChild(aiBtn);
-
-    const ccBtn = h("button", { id: "tct-cc-btn", cls: "tct-btn", type: "button", title: "Open Zotero Researcher Suite Command Center" }, "🎛️ Command Center");
-    ccBtn.addEventListener("click", () => api.openCommandCenter("objectives", window));
-    rightGrp.appendChild(ccBtn);
 
     const presetsBtn = h("button", { id: "tct-presets-btn", cls: "tct-btn", type: "button", title: "Browse 5 Curated Discipline Methodology Presets" }, "📚 Presets");
     presetsBtn.addEventListener("click", openDisciplinePresetsModal);
@@ -434,6 +516,7 @@ window.TaxonomyConstellationUI = (function () {
       if (state.healthClicks >= 3) {
         state.healthClicks = 0;
         state.drawerMode = "reviewer2";
+        renderEdgeTypePills();
         renderDrawer();
       }
     });
@@ -444,7 +527,28 @@ window.TaxonomyConstellationUI = (function () {
     rightGrp.appendChild(libPillEl);
 
     headerEl.appendChild(rightGrp);
-    rootEl.appendChild(headerEl);
+    brandBar.appendChild(headerEl);
+    rootEl.appendChild(brandBar);
+
+    // 1a. Bespoke Suite Bento Banner (matches Command Center Bento page headers)
+    const banner = h("div", { cls: "tct-page-banner" });
+    bannerSvgHostEl = h("div", { cls: "tct-page-banner-graphic" });
+    renderBentoBannerGraphic();
+    const bannerCopy = h("div", { cls: "tct-page-banner-copy" });
+    const bannerTitleRow = h("div", { cls: "tct-page-banner-title-row" });
+    bannerTitleRow.appendChild(h("span", { cls: "tct-page-banner-kicker" }, "EPISTEMIC GRAPH & SWANSON DISCOVERY"));
+    bannerTitleRow.appendChild(h("h3", { cls: "tct-page-banner-title" }, "Cross-Corpus Constellation Atlas"));
+    bannerCopy.appendChild(bannerTitleRow);
+    bannerCopy.appendChild(
+      h(
+        "div",
+        { cls: "tct-page-banner-desc" },
+        "Explore Louvain clusters, uncited Swanson A-B-C structural bridges, Gap→Finding arcs, Dialectical Friction, and Reviewer #2 audits — 100% offline."
+      )
+    );
+    banner.appendChild(bannerSvgHostEl);
+    banner.appendChild(bannerCopy);
+    rootEl.appendChild(banner);
 
     // 1b. Pinned Lab Standard banner: "📌 Lab Standard vX.Y available [Sync]"
     groupBannerEl = h("div", { id: "tct-group-banner", cls: "tct-group-banner is-hidden", role: "status" });
@@ -454,18 +558,31 @@ window.TaxonomyConstellationUI = (function () {
     milestoneBannerEl = h("div", { id: "tct-milestone-banner", cls: "tct-milestone-banner is-hidden" });
     rootEl.appendChild(milestoneBannerEl);
 
-    // 3. Filter Rail (Clusters, 9 True-Color Slots, Edge-Type Toggles, Year Scrubber, Search)
+    // 3. Visually Differentiated Filter Rail (Clusters Micro-Bar + Discovery Micro-Bar + Color Slots Micro-Bar)
     const rail = h("div", { cls: "tct-filter-rail" });
     const row1 = h("div", { cls: "tct-filter-row" });
+
+    const clusterSec = h("div", { cls: "tct-filter-section is-clusters" });
+    clusterSec.appendChild(h("span", { cls: "tct-filter-kicker" }, "CLUSTERS"));
     clusterPillsEl = h("div", { id: "tct-cluster-pills", cls: "tct-pills-wrap" });
+    clusterSec.appendChild(clusterPillsEl);
+
+    const edgeSec = h("div", { cls: "tct-filter-section is-discovery" });
+    edgeSec.appendChild(h("span", { cls: "tct-filter-kicker" }, "DISCOVERY"));
     edgePillsEl = h("div", { id: "tct-edge-pills", cls: "tct-pills-wrap" });
-    row1.appendChild(clusterPillsEl);
-    row1.appendChild(edgePillsEl);
+    edgeSec.appendChild(edgePillsEl);
+
+    row1.appendChild(clusterSec);
+    row1.appendChild(edgeSec);
     rail.appendChild(row1);
 
     const row2 = h("div", { cls: "tct-filter-row" });
+    const slotSec = h("div", { cls: "tct-filter-section is-slots" });
+    slotSec.appendChild(h("span", { cls: "tct-filter-kicker" }, "SLOTS"));
     slotPillsEl = h("div", { id: "tct-slot-pills", cls: "tct-pills-wrap" });
-    const rightControls = h("div", { cls: "tct-row" });
+    slotSec.appendChild(slotPillsEl);
+
+    const rightControls = h("div", { cls: "tct-row tct-filter-right" });
     const scrub = h("div", { cls: "tct-scrubber-wrap" });
     yearLabelEl = h("span", { id: "tct-year-label" }, "Year: All");
     yearInputEl = h("input", { id: "tct-year-input", type: "range", cls: "tct-scrubber-input", title: "Filter papers published on or before selected year" });
@@ -485,7 +602,7 @@ window.TaxonomyConstellationUI = (function () {
       if (state.drawerMode === "overview") renderDrawer();
     });
     rightControls.appendChild(searchInputEl);
-    row2.appendChild(slotPillsEl);
+    row2.appendChild(slotSec);
     row2.appendChild(rightControls);
     rail.appendChild(row2);
     rootEl.appendChild(rail);
@@ -534,15 +651,41 @@ window.TaxonomyConstellationUI = (function () {
     }
   }
 
-  function populateScopePicker(preserveValue = "") {
+  function updateScopeTriggerLabel(labelText) {
     if (!scopeSelectEl) return;
     clearEl(scopeSelectEl);
+    scopeSelectEl.appendChild(h("span", { cls: "tct-scope-trigger-text" }, String(labelText || "Choose scope…")));
+    scopeSelectEl.appendChild(h("span", { cls: "tct-scope-caret" }, "▾"));
+  }
+
+  function populateScopePicker(preserveValue = "") {
+    if (!scopeSelectEl || !scopeMenuEl) return;
+    clearEl(scopeMenuEl);
     scopeEntries = [];
 
     const addEntry = (id, label, scope) => {
       scopeEntries.push({ id, label, scope });
-      const opt = h("option", { value: id }, label);
-      scopeSelectEl.appendChild(opt);
+      const isSelected = (preserveValue || scopeSelectValue) === id;
+      const itemBtn = h(
+        "button",
+        {
+          type: "button",
+          role: "option",
+          "aria-selected": isSelected ? "true" : "false",
+          cls: `tct-scope-option${isSelected ? " is-selected" : ""}`,
+        },
+        label
+      );
+      itemBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        scopeSelectValue = id;
+        updateScopeTriggerLabel(label);
+        closeScopeMenu();
+        const sc = Object.assign({}, scope);
+        if (sc.kind === "collection") sc.recursive = state.recursive;
+        loadScope(sc);
+      });
+      scopeMenuEl.appendChild(itemBtn);
     };
 
     addEntry("demo", "🧪 60-Second CC-BY Demo Corpus (8 Papers)", { kind: "demo" });
@@ -558,25 +701,35 @@ window.TaxonomyConstellationUI = (function () {
       addEntry(`search:${s.id}`, `🔎 Saved Search: ${s.name}`, { kind: "saved-search", searchID: s.id });
     }
 
-    if (preserveValue && scopeEntries.some((e) => e.id === preserveValue)) {
-      scopeSelectEl.value = preserveValue;
-    }
+    const activeId =
+      preserveValue && scopeEntries.some((e) => e.id === preserveValue)
+        ? preserveValue
+        : scopeEntries.some((e) => e.id === scopeSelectValue)
+        ? scopeSelectValue
+        : "demo";
+    scopeSelectValue = activeId;
+    const activeEntry = scopeEntries.find((e) => e.id === activeId);
+    if (activeEntry) updateScopeTriggerLabel(activeEntry.label);
   }
 
   function syncScopeDropdownSelection(scope) {
     if (!scopeSelectEl || !scope) return;
-    if (scope.kind === "demo") scopeSelectEl.value = "demo";
-    else if (scope.kind === "items" || scope.kind === "selected") scopeSelectEl.value = "selected";
-    else if (scope.kind === "library") scopeSelectEl.value = "library";
+    let targetId = scopeSelectValue;
+    if (scope.kind === "demo") targetId = "demo";
+    else if (scope.kind === "items" || scope.kind === "selected") targetId = "selected";
+    else if (scope.kind === "library") targetId = "library";
     else if (scope.kind === "collection") {
       const cid = scope.collection?.id ?? scope.collectionID;
-      const targetId = `col:${cid}`;
-      if (!scopeEntries.some((e) => e.id === targetId)) populateScopePicker();
-      if (scopeEntries.some((e) => e.id === targetId)) scopeSelectEl.value = targetId;
+      targetId = `col:${cid}`;
+      if (!scopeEntries.some((e) => e.id === targetId)) populateScopePicker(targetId);
     } else if (scope.kind === "saved-search") {
       const sid = scope.search?.id ?? scope.searchID;
-      const targetId = `search:${sid}`;
-      if (scopeEntries.some((e) => e.id === targetId)) scopeSelectEl.value = targetId;
+      targetId = `search:${sid}`;
+    }
+    const found = scopeEntries.find((e) => e.id === targetId);
+    if (found) {
+      scopeSelectValue = found.id;
+      updateScopeTriggerLabel(found.label);
     }
   }
 
@@ -640,6 +793,9 @@ window.TaxonomyConstellationUI = (function () {
       state.serendipityVisited = [];
       state.clusterFilter = "";
       state.slotFilter = "";
+      state.selectedClusters = null;
+      state.selectedSlots = null;
+      state.clustersExpanded = false;
       state.drawerMode = "overview";
       state.zoom = 1;
       state.panX = 0;
@@ -786,22 +942,68 @@ window.TaxonomyConstellationUI = (function () {
     if (!clusterPillsEl || !state.offlineGraph) return;
     clearEl(clusterPillsEl);
     const palette = ["#38BDF8", "#34D399", "#C084FC", "#FBBF24", "#FB7185", "#2DD4BF"];
+    const comms = state.offlineGraph.communities || [];
+    const sel = state.selectedClusters;
+    const isAllOn = sel === null;
+    const isAllOff = sel !== null && sel.size === 0;
 
-    const allBtn = h("button", { cls: `tct-chip${!state.clusterFilter ? " is-active" : ""}`, type: "button" }, "All Clusters");
-    allBtn.addEventListener("click", () => { state.clusterFilter = ""; renderClusterPills(); drawCanvas(); });
+    const allBtn = h(
+      "button",
+      {
+        cls: `tct-chip tct-chip-master${isAllOn ? " is-active" : isAllOff ? " is-blank-off" : ""}`,
+        type: "button",
+        title: isAllOn ? "All clusters visible — click to clear to a blank canvas" : "Click to restore all clusters on canvas",
+      },
+      isAllOff ? "All Clusters ○" : "All Clusters"
+    );
+    allBtn.addEventListener("click", () => {
+      state.selectedClusters = isAllOn ? new Set() : null;
+      state.clusterFilter = "";
+      renderClusterPills();
+      drawCanvas();
+    });
     clusterPillsEl.appendChild(allBtn);
 
-    (state.offlineGraph.communities || []).forEach((comm, idx) => {
-      const btn = h("button", { cls: `tct-chip${state.clusterFilter === comm.clusterId ? " is-active" : ""}`, type: "button" });
+    const maxInline = 6;
+    const visibleComms = state.clustersExpanded ? comms : comms.slice(0, maxInline);
+    visibleComms.forEach((comm, idx) => {
+      const cnt = (comm.memberSourceIds || comm.memberIds || []).length;
+      const isOn = sel === null ? true : sel.has(comm.clusterId);
+      const btn = h("button", {
+        cls: `tct-chip${sel !== null && isOn ? " is-active" : !isOn ? " is-edge-off" : ""}`,
+        type: "button",
+        title: `Click to toggle cluster "${comm.label}" (${cnt} work${cnt === 1 ? "" : "s"})`,
+      });
       appendDot(btn, palette[idx % palette.length]);
-      btn.appendChild(document.createTextNode(`${comm.label.slice(0, 22)} (${(comm.memberIds || []).length})`));
+      btn.appendChild(document.createTextNode(`${String(comm.label || comm.clusterId).slice(0, 22)} (${cnt})`));
       btn.addEventListener("click", () => {
-        state.clusterFilter = state.clusterFilter === comm.clusterId ? "" : comm.clusterId;
+        if (state.selectedClusters === null) {
+          state.selectedClusters = new Set([comm.clusterId]);
+        } else {
+          const next = new Set(state.selectedClusters);
+          if (next.has(comm.clusterId)) next.delete(comm.clusterId);
+          else next.add(comm.clusterId);
+          state.selectedClusters = next.size >= comms.length ? null : next;
+        }
+        state.clusterFilter = state.selectedClusters && state.selectedClusters.size === 1 ? [...state.selectedClusters][0] : "";
         renderClusterPills();
         drawCanvas();
       });
       clusterPillsEl.appendChild(btn);
     });
+
+    if (comms.length > maxInline) {
+      const moreBtn = h(
+        "button",
+        { cls: "tct-chip tct-chip-more", type: "button" },
+        state.clustersExpanded ? "▴ Less" : `+${comms.length - maxInline} more ▾`
+      );
+      moreBtn.addEventListener("click", () => {
+        state.clustersExpanded = !state.clustersExpanded;
+        renderClusterPills();
+      });
+      clusterPillsEl.appendChild(moreBtn);
+    }
   }
 
   function renderEdgeTypePills() {
@@ -816,17 +1018,18 @@ window.TaxonomyConstellationUI = (function () {
       { key: "mavericks", hex: "#A855F7", label: `Mavericks (${(g.mavericks || []).length})` },
     ];
     for (const d of defs) {
-      const on = Boolean(state.edgeFilters[d.key]);
+      const on = d.key === "drift" ? state.drawerMode === "drift" : Boolean(state.edgeFilters[d.key]);
       const btn = h("button", {
-        cls: `tct-chip${on ? " is-active" : " is-edge-off"}`,
+        cls: `tct-chip${on ? " is-active" : d.key === "drift" ? "" : " is-edge-off"}`,
         type: "button",
-        title: d.key === "drift" ? "Toggle Chronological Drift view" : `Toggle ${d.label} visibility on canvas`,
+        title: d.key === "drift" ? "Toggle Chronological Paradigm Drift drawer" : `Toggle ${d.label} visibility on canvas`,
       });
       appendDot(btn, d.hex);
       btn.appendChild(document.createTextNode(d.label));
       btn.addEventListener("click", () => {
         if (d.key === "drift") {
           state.drawerMode = state.drawerMode === "drift" ? "overview" : "drift";
+          renderEdgeTypePills();
           renderDrawer();
           return;
         }
@@ -842,23 +1045,52 @@ window.TaxonomyConstellationUI = (function () {
     if (!slotPillsEl || !state.corpus) return;
     clearEl(slotPillsEl);
     const slots = (state.corpus.taxonomy && state.corpus.taxonomy.slots) || Core.DEFAULT_SLOTS;
+    const visibleSlots = slots.filter((sl) => {
+      const cnt = (state.corpus.atoms || []).filter((a) => String(a.slotNum) === String(sl.num)).length;
+      return cnt > 0 || sl.enabled !== false;
+    });
+    const sel = state.selectedSlots;
+    const isAllOn = sel === null;
+    const isAllOff = sel !== null && sel.size === 0;
 
-    const allBtn = h("button", { cls: `tct-chip${!state.slotFilter ? " is-active" : ""}`, type: "button" }, "All Slots");
-    allBtn.addEventListener("click", () => { state.slotFilter = ""; renderSlotPills(); drawCanvas(); });
+    const allBtn = h(
+      "button",
+      {
+        cls: `tct-chip tct-chip-master${isAllOn ? " is-active" : isAllOff ? " is-blank-off" : ""}`,
+        type: "button",
+        title: isAllOn ? "All color slots visible — click to clear to a blank canvas" : "Click to restore all color slots on canvas",
+      },
+      isAllOff ? "All Slots ○" : "All Slots"
+    );
+    allBtn.addEventListener("click", () => {
+      state.selectedSlots = isAllOn ? new Set() : null;
+      state.slotFilter = "";
+      renderSlotPills();
+      drawCanvas();
+    });
     slotPillsEl.appendChild(allBtn);
 
-    for (const sl of slots) {
-      const cnt = (state.corpus.atoms || []).filter((a) => String(a.slotNum) === String(sl.num)).length;
-      if (!cnt && sl.enabled === false) continue;
+    for (const sl of visibleSlots) {
+      const numStr = String(sl.num);
+      const cnt = (state.corpus.atoms || []).filter((a) => String(a.slotNum) === numStr).length;
+      const isOn = sel === null ? true : sel.has(numStr);
       const btn = h("button", {
-        cls: `tct-chip${state.slotFilter === String(sl.num) ? " is-active" : ""}`,
+        cls: `tct-chip${sel !== null && isOn ? " is-active" : !isOn ? " is-edge-off" : ""}`,
         type: "button",
-        title: `Slot ${sl.num} (${sl.hex}): ${sl.label || sl.name}`,
+        title: `Click to toggle Slot ${sl.num} (${sl.hex}): ${sl.label || sl.name}`,
       });
       appendDot(btn, sl.hex);
       btn.appendChild(document.createTextNode(`${sl.name} (${cnt})`));
       btn.addEventListener("click", () => {
-        state.slotFilter = state.slotFilter === String(sl.num) ? "" : String(sl.num);
+        if (state.selectedSlots === null) {
+          state.selectedSlots = new Set([numStr]);
+        } else {
+          const next = new Set(state.selectedSlots);
+          if (next.has(numStr)) next.delete(numStr);
+          else next.add(numStr);
+          state.selectedSlots = next.size >= visibleSlots.length ? null : next;
+        }
+        state.slotFilter = state.selectedSlots && state.selectedSlots.size === 1 ? [...state.selectedSlots][0] : "";
         renderSlotPills();
         drawCanvas();
       });
@@ -925,8 +1157,20 @@ window.TaxonomyConstellationUI = (function () {
   function sourceMatchesFilter(s) {
     if (!s) return false;
     if (state.yearMax != null && s.year != null && s.year > state.yearMax) return false;
-    if (state.clusterFilter && state.offlineGraph?.nodeToCluster?.[s.sourceId] !== state.clusterFilter) return false;
-    if (state.slotFilter && !((s.slotCounts && s.slotCounts[state.slotFilter]) > 0)) return false;
+    if (state.selectedClusters !== null) {
+      if (state.selectedClusters.size === 0) return false;
+      const cid = state.offlineGraph?.nodeToCluster?.[s.sourceId];
+      if (!state.selectedClusters.has(cid)) return false;
+    } else if (state.clusterFilter && state.offlineGraph?.nodeToCluster?.[s.sourceId] !== state.clusterFilter) {
+      return false;
+    }
+    if (state.selectedSlots !== null) {
+      if (state.selectedSlots.size === 0) return false;
+      const hasAny = [...state.selectedSlots].some((sn) => ((s.slotCounts && s.slotCounts[sn]) || 0) > 0);
+      if (!hasAny) return false;
+    } else if (state.slotFilter && !((s.slotCounts && s.slotCounts[state.slotFilter]) > 0)) {
+      return false;
+    }
     if (state.searchQuery) {
       const q = state.searchQuery;
       const hay = `${s.displayAuthorYear} ${s.title} ${s.citekey || ""}`.toLowerCase();
@@ -995,7 +1239,10 @@ window.TaxonomyConstellationUI = (function () {
     for (const c of layout.clusters || []) {
       const [sx, sy] = worldToScreen(c.x, c.y, m);
       const col = clusterColors[c.index % clusterColors.length];
-      const dimmed = state.clusterFilter && state.clusterFilter !== c.clusterId;
+      const dimmed =
+        state.selectedClusters !== null
+          ? !state.selectedClusters.has(c.clusterId)
+          : Boolean(state.clusterFilter && state.clusterFilter !== c.clusterId);
       ctx.save();
       ctx.beginPath();
       ctx.arc(sx, sy, Math.max(38, c.radius * m.scale), 0, Math.PI * 2);
@@ -1610,9 +1857,26 @@ window.TaxonomyConstellationUI = (function () {
       const head = h("div", { cls: "tct-drawer-head" });
       head.appendChild(h("h3", { cls: "tct-drawer-title" }, "⏳ Chronological Paradigm Drift"));
       const backBtn = h("button", { cls: "tct-btn is-sm", type: "button" }, "← Overview");
-      backBtn.addEventListener("click", () => { state.drawerMode = "overview"; renderDrawer(); });
+      backBtn.addEventListener("click", () => {
+        state.drawerMode = "overview";
+        renderEdgeTypePills();
+        renderDrawer();
+      });
       head.appendChild(backBtn);
       drawerEl.appendChild(head);
+
+      if (!(drift.eras || []).length) {
+        const emptyDrift = h("div", { cls: "tct-card" });
+        emptyDrift.appendChild(h("strong", {}, "No multi-era publication drift detected yet"));
+        emptyDrift.appendChild(
+          h(
+            "div",
+            { cls: "tct-muted" },
+            "Chronological Paradigm Drift compares recurring concepts across distinct publication eras (requires coded works spanning multiple publication years with shared constructs). Add earlier/later works or scrub the year slider below."
+          )
+        );
+        drawerEl.appendChild(emptyDrift);
+      }
 
       for (const era of drift.eras || []) {
         const card = h("div", { cls: "tct-card" });
@@ -1687,6 +1951,15 @@ window.TaxonomyConstellationUI = (function () {
           r.appendChild(l);
           r.appendChild(h("span", { cls: "tct-pill" }, sr.status));
           scCard.appendChild(r);
+        }
+        if (sat.every((sr) => (sr.distinctWorkCount || 0) === 0)) {
+          scCard.appendChild(
+            h(
+              "div",
+              { cls: "tct-muted" },
+              "Tip: Run Pass 2 Objective Synthesis in Taxonomy PDF Triage or click ✨ AI Synthesis above to populate lens coverage."
+            )
+          );
         }
         drawerEl.appendChild(scCard);
       }

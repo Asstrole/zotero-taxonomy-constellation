@@ -80,16 +80,23 @@ window#tct-constellation-window {
   box-shadow: inset 0 0 0 1px rgba(100, 116, 139, 0.85);
 }
 
-/* Consistent Suite Brand Header Bar */
+/* Consistent Suite Brand Header Bar (cursor-aligned swap with Command Center) */
 .tct-brand-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px 10px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.tct-brand-top {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 12px 6px;
-  background: var(--bg);
-  border-bottom: 1px solid var(--border);
 }
 
 .tct-brand-left {
@@ -101,7 +108,7 @@ window#tct-constellation-window {
 
 .tct-brand-title {
   margin: 0;
-  font-size: 15px;
+  font-size: 1.25rem;
   font-weight: 700;
   letter-spacing: -0.01em;
   color: var(--fg-strong);
@@ -130,17 +137,175 @@ window#tct-constellation-window {
   color: var(--muted);
 }
 
-/* Top Toolbar */
+/* Primary Suite Action Row */
 .tct-header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 12px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  padding: 0;
+  background: transparent;
   flex-shrink: 0;
+}
+
+.tct-btn-cc-swap {
+  border-color: rgba(167, 139, 250, 0.55);
+}
+
+/* Opaque Custom Scope Picker Dropdown (fixes Gecko/Wayland native <select> popup transparency glitch) */
+.tct-scope-picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.tct-scope-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 190px;
+  max-width: 265px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.tct-scope-trigger-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tct-scope-caret {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.tct-scope-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 280px;
+  max-width: 380px;
+  max-height: 320px;
+  overflow-y: auto;
+  z-index: 700;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px;
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.58);
+}
+
+.tct-scope-menu.is-hidden {
+  display: none;
+}
+
+.tct-scope-option {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--fg);
+  font-family: inherit;
+  font-size: 12px;
+  text-align: left;
+  padding: 6px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tct-scope-option:hover {
+  background: var(--surface-2);
+  color: var(--fg-strong);
+  border-color: var(--border);
+}
+
+.tct-scope-option.is-selected {
+  background: var(--accent-bg);
+  color: var(--fg-strong);
+  border-color: var(--accent-bd);
+  font-weight: 600;
+}
+
+/* Bespoke Suite Bento Page Banner */
+.tct-page-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 7px 14px 4px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3.5px solid #8b5cf6;
+  flex-shrink: 0;
+}
+
+.tct-page-banner-graphic {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+}
+
+.tct-page-banner-graphic svg {
+  width: 144px;
+  height: 56px;
+  display: block;
+}
+
+.tct-page-banner-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tct-page-banner-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tct-page-banner-kicker {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  background: rgba(139, 92, 246, 0.14);
+  color: #c4b5fd;
+  border: 1px solid rgba(167, 139, 250, 0.55);
+}
+
+[data-theme="light"] .tct-page-banner-kicker {
+  background: rgba(124, 58, 237, 0.08);
+  color: #6d28d9;
+  border-color: rgba(124, 58, 237, 0.45);
+}
+
+.tct-page-banner-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--fg-strong);
+}
+
+.tct-page-banner-desc {
+  font-size: 11.5px;
+  line-height: 1.38;
+  color: var(--muted);
 }
 
 .tct-row {
@@ -314,13 +479,13 @@ window#tct-constellation-window {
   to { stroke-dashoffset: 0; }
 }
 
-/* Filter Rail */
+/* Visually Differentiated Filter Rail (Clusters + Discovery + Color Slots Micro-Sections) */
 .tct-filter-rail {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 6px 12px;
-  background: var(--surface);
+  gap: 6px;
+  padding: 5px 14px 8px;
+  background: var(--bg);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
@@ -330,7 +495,47 @@ window#tct-constellation-window {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 7px;
+}
+
+.tct-filter-section {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+}
+
+.tct-filter-section.is-clusters {
+  border-left-color: #34d399;
+  flex: 1 1 auto;
+}
+
+.tct-filter-section.is-discovery {
+  border-left-color: #fbbf24;
+}
+
+.tct-filter-section.is-slots {
+  border-left-color: #38bdf8;
+  flex: 1 1 auto;
+}
+
+.tct-filter-kicker {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  padding-right: 5px;
+  border-right: 1px solid var(--border);
+  user-select: none;
+}
+
+.tct-filter-right {
+  flex-shrink: 0;
 }
 
 .tct-pills-wrap {
@@ -368,6 +573,16 @@ window#tct-constellation-window {
 
 .tct-chip.is-edge-off {
   opacity: 0.42;
+}
+
+.tct-chip.is-blank-off {
+  border-style: dashed;
+  border-color: rgba(248, 113, 113, 0.55);
+  color: var(--muted);
+}
+
+.tct-chip-more {
+  border-style: dashed;
 }
 
 .tct-scrubber-wrap {

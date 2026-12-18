@@ -7,6 +7,15 @@ function install(data, reason) {}
 async function startup({ id, version, rootURI }, reason) {
   await Zotero.initializationPromise;
 
+  if (
+    typeof ADDON_UPGRADE !== "undefined" &&
+    (reason === ADDON_UPGRADE || reason === ADDON_INSTALL || reason === ADDON_DOWNGRADE)
+  ) {
+    try {
+      Services.obs.notifyObservers(null, "startupcache-invalidate");
+    } catch (_) {}
+  }
+
   const aomStartup = Components.classes[
     "@mozilla.org/addons/addon-manager-startup;1"
   ].getService(Components.interfaces.amIAddonManagerStartup);
@@ -15,14 +24,23 @@ async function startup({ id, version, rootURI }, reason) {
     ["content", "taxonomy-constellation", rootURI + "content/"],
   ]);
 
+  const verQ = `?v=${encodeURIComponent(version || "0")}`;
+  const loadFresh = (relPath, target) => {
+    try {
+      Services.scriptloader.loadSubScript(`${rootURI}${relPath}${verQ}`, target);
+    } catch (_) {
+      Services.scriptloader.loadSubScript(`${rootURI}${relPath}`, target);
+    }
+  };
+
   const coreCtx = { module: { exports: {} } };
-  Services.scriptloader.loadSubScript(`${rootURI}content/constellation-core.js`, coreCtx);
+  loadFresh("content/constellation-core.js", coreCtx);
 
   const vbCtx = { module: { exports: {} } };
-  Services.scriptloader.loadSubScript(`${rootURI}content/visual-book-core.js`, vbCtx);
+  loadFresh("content/visual-book-core.js", vbCtx);
 
   const harvCtx = { module: { exports: {} } };
-  Services.scriptloader.loadSubScript(`${rootURI}content/zotero-harvester.js`, harvCtx);
+  loadFresh("content/zotero-harvester.js", harvCtx);
 
   const ctx = {
     rootURI,
@@ -33,7 +51,7 @@ async function startup({ id, version, rootURI }, reason) {
     VisualBookCore: vbCtx.module.exports,
     ZoteroHarvester: harvCtx.module.exports,
   };
-  Services.scriptloader.loadSubScript(`${rootURI}content/taxonomy-constellation.js`, ctx);
+  loadFresh("content/taxonomy-constellation.js", ctx);
   await Zotero.TaxonomyConstellation?.hooks?.onStartup();
 }
 

@@ -2,6 +2,16 @@
 
 All notable changes to **Taxonomy Constellation for Zotero 7+** (`zotero-taxonomy-constellation@asstrole`) are documented in this file.
 
+## [1.2.0] — 2026-12-18
+
+### Added & Fixed
+- **Bespoke Bento SVG Banner & Cursor-Aligned `🎛️ Command Center` Swap:** Matched Command Center header typography, moved **`🎛️ Command Center`** to the exact left-most top-row swap coordinate, and added the pure-vector **Constellation Bento SVG Banner** with violet left vertical bar (`renderConstellationBentoBannerSVG()`, synced `cmp -s` with Obsidian `1.5.0`).
+- **Fixed Zotero 7 Linux/Wayland Scope Dropdown Visual Glitch (`constellation.js`, `constellation.css`):** Replaced the native HTML `<select>` popup (which rendered transparent/double-layered over the toolbar on Wayland) with a crisp opaque custom listbox dropdown (`tct-scope-picker` / `tct-scope-menu`).
+- **Fixed Cluster Pill `(0)` Work Counts & Compact Multi-Cluster Wrapping:** Corrected cluster count property lookup from `comm.memberIds` to `comm.memberSourceIds`, and added a `+N more ▾ / ▴ Less` collapse toggle past 6 clusters.
+- **Fixed `Drift` Pill Toggle Highlight & Empty-State Drawer:** Bound the `Drift` pill active highlight strictly to `state.drawerMode === "drift"`, synced highlight state on toggle and `← Overview`, and added an informative empty-state explanation when no multi-era drift exists yet.
+- **Visually Separated Filter Micro-Sections (`CLUSTERS` · `DISCOVERY` · `SLOTS`) & Smart Blank-Canvas Toggles:** Grouped filters into distinct accent-bordered micro-cards so pills no longer merge together, and upgraded **`All Clusters`** and **`All Slots`** to **All On ↔ All Off (Blank Canvas)** multi-select toggles.
+- **Startup Cache-Buster (`bootstrap.js`):** Added version query parameters to `Services.scriptloader.loadSubScript()` and `startupcache-invalidate` on upgrade so Zotero never loads stale bytecode after in-place `.xpi` updates.
+
 ## [1.1.4] — 2026-12-18
 
 ### Added

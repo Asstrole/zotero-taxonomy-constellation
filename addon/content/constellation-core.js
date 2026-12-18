@@ -9714,6 +9714,39 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
     return getBuiltinDisciplinePacks().find((p) => p.id === id) || null;
   }
 
+  function renderConstellationBentoBannerSVG({ theme = "dark" } = {}) {
+    const isLight = theme === "light";
+    const bg = isLight ? "#f8fafc" : "#0b101b";
+    const cell = isLight ? "#ffffff" : "#111827";
+    const cell2 = isLight ? "#f1f5f9" : "#162033";
+    const stroke = isLight ? "#cbd5e1" : "#24324a";
+    const muted = isLight ? "#64748b" : "#94a3b8";
+    const acc = "#8b5cf6";
+    const dots = ["#FFD400", "#F19837", "#FF6666", "#5FB236", "#2EA8E5", "#A28AE5", "#E56EEE", "#7E8386", "#E2E8F0"];
+    const parts = [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 56" width="144" height="56" role="img" aria-label="Taxonomy Constellation graphic">`,
+      `<rect x="0.5" y="0.5" width="143" height="55" rx="10" fill="${bg}" stroke="${stroke}" stroke-width="1"/>`,
+      `<rect x="6" y="6" width="66" height="44" rx="6" fill="${cell}" stroke="${acc}" stroke-opacity="0.6"/>`,
+      `<circle cx="24" cy="24" r="10" fill="none" stroke="#38bdf8" stroke-width="1" stroke-dasharray="2.5 2" opacity="0.55"/>`,
+      `<circle cx="54" cy="34" r="10" fill="none" stroke="#34d399" stroke-width="1" stroke-dasharray="2.5 2" opacity="0.55"/>`,
+      `<path d="M 24 24 Q 40 10 54 34" fill="none" stroke="#FFD400" stroke-width="1.6" stroke-dasharray="3 2"/>`,
+      `<path d="M 24 24 Q 36 42 54 34" fill="none" stroke="#E56EEE" stroke-width="1.2" opacity="0.8"/>`,
+      `<circle cx="24" cy="24" r="4.5" fill="${cell2}" stroke="#38bdf8" stroke-width="2"/>`,
+      `<circle cx="54" cy="34" r="4.5" fill="${cell2}" stroke="#34d399" stroke-width="2"/>`,
+      `<circle cx="38" cy="14" r="2.8" fill="#FFD400"/>`,
+      `<circle cx="20" cy="40" r="3.2" fill="${cell2}" stroke="#a855f7" stroke-width="1.6"/>`,
+      `<rect x="78" y="6" width="60" height="20" rx="5" fill="${cell2}" stroke="${stroke}"/>`,
+      `<rect x="84" y="11" width="22" height="4" rx="2" fill="${acc}"/><rect x="110" y="11" width="22" height="4" rx="2" fill="#38bdf8" opacity="0.7"/>`,
+      `<rect x="84" y="18" width="38" height="3.5" rx="1.75" fill="${muted}" opacity="0.6"/>`,
+      `<rect x="78" y="30" width="60" height="20" rx="5" fill="${cell}" stroke="${stroke}"/>`,
+    ];
+    dots.forEach((c, i) => {
+      parts.push(`<circle cx="${85 + i * 5.8}" cy="40" r="2.2" fill="${c}"/>`);
+    });
+    parts.push(`</svg>`);
+    return parts.join("");
+  }
+
   // ── Exported API (Complete Spec §7 Contract) ──────────────────────────────
 
   return {
@@ -9804,5 +9837,6 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
     exportCorpusMatrixCSV,
     exportObsidianBaseYAML,
     renderStandaloneAdvisorBriefHTML,
+    renderConstellationBentoBannerSVG,
   };
 });
