@@ -29,7 +29,15 @@
       100% { box-shadow: none; }
     }
     #tct-prefpane .is-prismatic-shimmer { animation: tctPrefPrismatic 1.4s ease-out; }
+    #tct-prefpane .tct-brand-row { display: flex; align-items: center; gap: 10px; margin-block: 0 10px; }
+    #tct-prefpane .tct-brand-row h2 { margin: 0; font-size: 1.25em; }
+    #tct-prefpane .tct-logo-graphic { width: 61px; height: 37px; flex: 0 0 auto; display: block; }
   </html:style>
+
+  <html:div class="tct-brand-row">
+    <html:img src="chrome://taxonomy-constellation/content/icons/logo-bento.svg" width="61" height="37" alt="" class="tct-logo-graphic"/>
+    <html:h2>Taxonomy Constellation</html:h2>
+  </html:div>
 
   <!-- Unified Researcher Suite Health Strip -->
   <html:div id="tct-suite-strip" class="tct-suite-strip">

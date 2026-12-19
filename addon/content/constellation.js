@@ -406,6 +406,15 @@ window.TaxonomyConstellationUI = (function () {
     const brandBar = h("div", { cls: "tct-brand-bar" });
     const brandTop = h("div", { cls: "tct-brand-top" });
     const brandLeft = h("div", { cls: "tct-brand-left" });
+    brandLeft.appendChild(
+      h("img", {
+        src: "chrome://taxonomy-constellation/content/icons/logo-bento.svg",
+        width: "61",
+        height: "37",
+        alt: "",
+        cls: "tct-logo-graphic",
+      })
+    );
     brandLeft.appendChild(h("h2", { cls: "tct-brand-title" }, "Taxonomy Constellation"));
     brandPillEl = h("span", { cls: "tct-brand-pill" }, "Loading corpus…");
     brandLeft.appendChild(brandPillEl);

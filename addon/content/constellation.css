@@ -106,6 +106,13 @@ window#tct-constellation-window {
   gap: 10px;
 }
 
+.tct-logo-graphic {
+  width: 61px;
+  height: 37px;
+  flex: 0 0 auto;
+  display: block;
+}
+
 .tct-brand-title {
   margin: 0;
   font-size: 1.25rem;
