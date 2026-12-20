@@ -2,6 +2,19 @@
 
 All notable changes to **Taxonomy Constellation for Zotero 7+** (`zotero-taxonomy-constellation@asstrole`) are documented in this file.
 
+## [1.3.0] — 2026-12-20
+
+### Added
+- **Obsidian Living Base (`.base`) Export (`taxonomy-constellation.js`, `constellation.js`):** Added `"obsidian-base"` to `generateExportPayload()` and **`🗂️ Obsidian Living Base (.base)`** to the **`📦 Export…`** menu (3-view YAML table covering All Sources, Open Gaps & Mavericks, and Methodological Breakdown).
+- **Direct `🟣 Open in Obsidian` Actions (`taxonomy-constellation.js`, `constellation.js`):** Adds compact **`🟣 Open in Obsidian`** buttons on Node Inspector and Dual-Quote cards whenever an Obsidian vault name is configured (or auto-inherited from Triage/Note-Taker).
+- **Synced Canonical Cores:** Updated `constellation-core.js` (2-way `cmp -s` with Obsidian Constellation `1.7.0`: ZotFlow `raw.data` unwrap, `[!tnt-1..9]` `lineStart`, `buildFrontmatterHydrationMap`, Reviewer #2 Metric #7) and `visual-book-core.js` (3-way `cmp -s` with Triage).
+
+### Changed
+- Standardized user-facing Layer 2 companion labels from `"Taxonomy PDF Triage"` to **`Taxonomy Triage`** (preserving `zotero-taxonomy-triage@asstrole` and `tpt-*` prefs).
+
+## [1.2.3] — 2026-12-19
+- Unified 76×46 Bento SVG branding logo and add-on icon.
+
 ## [1.2.2] — 2026-12-18
 
 ### Fixed & Improved

@@ -1,10 +1,16 @@
-# Taxonomy Constellation for Zotero 7+ (`v1.1.1`)
+# Taxonomy Constellation for Zotero 7+ (`v1.3.0`)
 
 **Layer 3 of the Asstrole Researcher Suite**: a local-first, verbatim-grounded **cross-corpus epistemic synthesis and blind-spot discovery plugin for Zotero 7 / 8+** — built for both **Zotero-only** and **hybrid Zotero + Obsidian** researchers, sharing a byte-identical pure-JS discovery engine (`constellation-core.js`) and visual writer (`visual-book-core.js`) with the sibling Researcher Suite plugins.
 
 ![Taxonomy Constellation for Zotero 7+ Architecture & Interactive OLED Canvas](docs/zotero-constellation-preview.svg)
 
 ---
+
+## What's New in `v1.3.0`
+
+- **🗂️ Obsidian Living Base (`.base`) Export:** Export a ready-to-use 3-view `.base` YAML file directly from the **`📦 Export…`** menu.
+- **🟣 Direct `Open in Obsidian` Buttons:** Node Inspector and Dual-Quote cards open matching notes straight in your Obsidian vault when `obsidian.vault` is configured or inherited.
+- **🔄 Synced Shared Cores & Naming:** 2-way `cmp -s` `constellation-core.js` (including Reviewer #2 Metric #7 integrity risk, ZotFlow `raw.data` unwrapping, and `[!tnt-*]` `lineStart` fix) + 3-way `cmp -s` `visual-book-core.js` with **`Taxonomy Triage`**.
 
 ## What's New in `v1.1.1`
 

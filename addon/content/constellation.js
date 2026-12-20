@@ -1804,6 +1804,19 @@ window.TaxonomyConstellationUI = (function () {
           bar.appendChild(relBtn);
         }
 
+        if (api.getObsidianVaultName && api.getObsidianVaultName()) {
+          const obsA = h("button", { cls: "tct-btn is-sm", type: "button", title: `Open ${srcA.displayAuthorYear} in Obsidian` }, "🟣 Open A in Obsidian");
+          obsA.addEventListener("click", () => {
+            if (!api.openSourceInObsidian(srcA)) showToast("Could not launch Obsidian URI.");
+          });
+          bar.appendChild(obsA);
+          const obsB = h("button", { cls: "tct-btn is-sm", type: "button", title: `Open ${srcB.displayAuthorYear} in Obsidian` }, "🟣 Open B in Obsidian");
+          obsB.addEventListener("click", () => {
+            if (!api.openSourceInObsidian(srcB)) showToast("Could not launch Obsidian URI.");
+          });
+          bar.appendChild(obsB);
+        }
+
         const backBtn = h("button", { cls: "tct-btn is-sm", type: "button" }, "← Overview");
         backBtn.addEventListener("click", () => { state.drawerMode = "overview"; state.selectedEdgeId = null; drawCanvas(); renderDrawer(); });
         bar.appendChild(backBtn);
@@ -1836,6 +1849,13 @@ window.TaxonomyConstellationUI = (function () {
           const selBtn = h("button", { cls: "tct-btn is-sm is-primary", type: "button" }, "📚 Select in Zotero");
           selBtn.addEventListener("click", () => api.selectSourceInZotero(s));
           acts.appendChild(selBtn);
+        }
+        if (api.getObsidianVaultName && api.getObsidianVaultName()) {
+          const obsBtn = h("button", { cls: "tct-btn is-sm", type: "button", title: `Open ${s.displayAuthorYear} note in Obsidian` }, "🟣 Open in Obsidian");
+          obsBtn.addEventListener("click", () => {
+            if (!api.openSourceInObsidian(s)) showToast("Could not launch Obsidian URI.");
+          });
+          acts.appendChild(obsBtn);
         }
         const backBtn = h("button", { cls: "tct-btn is-sm", type: "button" }, "← Overview");
         backBtn.addEventListener("click", () => { state.drawerMode = "overview"; state.selectedSourceId = null; drawCanvas(); renderDrawer(); });
@@ -2049,7 +2069,7 @@ window.TaxonomyConstellationUI = (function () {
             h(
               "div",
               { cls: "tct-muted" },
-              "Tip: Run Pass 2 Objective Synthesis in Taxonomy PDF Triage or click ✨ AI Synthesis above to populate lens coverage."
+              "Tip: Run Pass 2 Objective Synthesis in Taxonomy Triage or click ✨ AI Synthesis above to populate lens coverage."
             )
           );
         }
@@ -2105,7 +2125,7 @@ window.TaxonomyConstellationUI = (function () {
     if (!state.corpus || !state.offlineGraph) return;
     const cfg = api.getLlmConfig();
     if (!Core.isLocalLLM(cfg) && !cfg.apiKey) {
-      showToast("Configure a BYOK API key or Local Ollama in Preferences (or inherit from Taxonomy PDF Triage).", 4800);
+      showToast("Configure a BYOK API key or Local Ollama in Preferences (or inherit from Taxonomy Triage).", 4800);
       return;
     }
     const trackMode = state.mode === "epoche" ? "epoche" : "objective";
@@ -2252,6 +2272,11 @@ window.TaxonomyConstellationUI = (function () {
         "📊 Corpus Evidence Matrix (.csv)",
         "UTF-8 BOM spreadsheet of all works, communities, methods, betweenness, Maverick scores & slot counts.",
         () => api.exportViaPicker("csv", state, { win: window })
+      );
+      addRow(
+        "🗂️ Obsidian Living Base (.base)",
+        "3-view Obsidian Bases YAML (All Sources, Open Knowledge Gaps & Mavericks, Methodological Breakdown) ready for your vault.",
+        () => api.exportViaPicker("obsidian-base", state, { win: window })
       );
       addRow(
         "📝 Literature Synthesis Scaffold (.md)",

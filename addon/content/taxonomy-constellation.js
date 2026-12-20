@@ -273,7 +273,7 @@
   }
 
   function getActiveResearchObjectives() {
-    // 1. Live Taxonomy PDF Triage / Command Center profiles (strictly respecting enabledInConstellation !== false)
+    // 1. Live Taxonomy Triage / Command Center profiles (strictly respecting enabledInConstellation !== false)
     if (Zotero.TaxonomyTriage?.api?.getResearchProfiles) {
       try {
         const triageProfs = Zotero.TaxonomyTriage.api.getResearchProfiles();
@@ -548,7 +548,7 @@
   async function runOptionalAiSynthesis({ corpus, offlineGraph, mode = "objective", activeProfiles = [], llmOverride = null } = {}) {
     const cfg = getLlmConfig();
     if (!llmOverride && !ConstellationCore.isLocalLLM(cfg) && !cfg.apiKey) {
-      throw new Error("Configure a BYOK API key or Local Ollama endpoint in Preferences (or inherit from Taxonomy PDF Triage).");
+      throw new Error("Configure a BYOK API key or Local Ollama endpoint in Preferences (or inherit from Taxonomy Triage).");
     }
     const isEpoche = mode === "epoche";
     const promptObj = isEpoche
@@ -617,12 +617,12 @@
         },
         {
           id: "triage",
-          label: "PDF Triage",
+          label: "Taxonomy Triage",
           active: tptActive,
           version: Zotero.TaxonomyTriage?.version || "",
           tooltip: tptActive
-            ? "Zotero Taxonomy PDF Triage active (Command Center, armed Track A Objectives & shared BYOK credentials)"
-            : "Optional Layer 2 companion for AI PDF triage, Visual Books & Researcher Suite Command Center",
+            ? "Zotero Taxonomy Triage active (Command Center, armed Track A Objectives & shared BYOK credentials)"
+            : "Optional Layer 2 companion for AI PDF & Note triage, Visual Books & Researcher Suite Command Center",
         },
         {
           id: "constellation",
@@ -652,7 +652,7 @@
     Services.prompt.alert(
       parentWin || Zotero.getMainWindow(),
       "Researcher Suite Command Center",
-      "Install Zotero Taxonomy PDF Triage (v1.13.0+) to open the unified Researcher Suite Command Center. Standalone Research Objectives can still be imported in Taxonomy Constellation Preferences."
+      "Install Zotero Taxonomy Triage (v1.13.0+) to open the unified Researcher Suite Command Center. Standalone Research Objectives can still be imported in Taxonomy Constellation Preferences."
     );
     return null;
   }
@@ -1424,6 +1424,19 @@
         filterMask: "*.html",
       };
     }
+    if (kind === "obsidian-base") {
+      const yaml = ConstellationCore.exportObsidianBaseYAML({
+        scopeFolder: "_Literature_Notes",
+        scopeName: corpus.scopeLabel || "Corpus",
+      });
+      return {
+        fileName: `Constellation Base - ${scopeSlug}.base`,
+        content: yaml,
+        isBinary: false,
+        filterLabel: "Obsidian Base (*.base)",
+        filterMask: "*.base",
+      };
+    }
     if (kind === "csv") {
       const csv = ConstellationCore.exportCorpusMatrixCSV({
         corpus,
@@ -1884,6 +1897,20 @@
       runOptionalAiSynthesis,
       runReviewer2AiSynthesis,
       getObsidianVaultName,
+      openSourceInObsidian(source) {
+        const vault = getObsidianVaultName();
+        if (!vault || !source) return false;
+        const target = String(source.citekey || source.title || source.displayAuthorYear || "").trim();
+        if (!target) return false;
+        const uri = `obsidian://open?vault=${encodeURIComponent(vault)}&file=${encodeURIComponent(target)}`;
+        try {
+          if (Zotero.launchURL) {
+            Zotero.launchURL(uri);
+            return true;
+          }
+        } catch (_) {}
+        return false;
+      },
       getSuiteHealthStatus,
       openPreferencesPane,
       openCommandCenter,
