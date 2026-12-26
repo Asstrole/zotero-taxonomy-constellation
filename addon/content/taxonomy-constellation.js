@@ -1102,7 +1102,11 @@
   // ── 6. Native Zotero 7 Scope Enumeration & In-Memory Harvesting ────────────
 
   function getActiveMainPane() {
-    const win = Zotero.getMainWindow();
+    if (typeof Zotero.getActiveZoteroPane === "function") {
+      const azp = Zotero.getActiveZoteroPane();
+      if (azp) return azp;
+    }
+    const win = Zotero.getMainWindow?.() || null;
     return win && win.ZoteroPane ? win.ZoteroPane : null;
   }
 
@@ -2079,9 +2083,10 @@
             l10nID: "taxonomy-constellation-tools-open",
             icon: iconUrl,
             onCommand: () => {
+              const zp = getActiveMainPane();
               const sel = getSelectedItemsSync();
-              const win = Zotero.getMainWindow?.() || null;
-              const col = getActiveSelectedCollection(win?.ZoteroPane);
+              const win = zp?.document?.defaultView || Zotero.getMainWindow?.() || null;
+              const col = getActiveSelectedCollection(zp);
               const scope = sel.length >= 2
                 ? { kind: "items", items: sel, label: `Selected Items (${sel.length})` }
                 : col
@@ -2096,7 +2101,7 @@
             menuType: "menuitem",
             l10nID: "taxonomy-constellation-tools-demo",
             icon: iconUrl,
-            onCommand: () => openConstellationWindow({ scope: { kind: "demo" }, parentWin: Zotero.getMainWindow?.() || null }),
+            onCommand: () => openConstellationWindow({ scope: { kind: "demo" }, parentWin: getActiveMainPane()?.document?.defaultView || Zotero.getMainWindow?.() || null }),
           },
           {
             menuType: "menuitem",
@@ -2120,10 +2125,11 @@
               l10nID: "taxonomy-constellation-item-explore",
               icon: iconUrl,
               onCommand: () => {
+                const zp = getActiveMainPane();
                 const sel = getSelectedItemsSync();
                 openConstellationWindow({
                   scope: { kind: "items", items: sel, label: `Selected Items (${sel.length})` },
-                  parentWin: Zotero.getMainWindow?.() || null,
+                  parentWin: zp?.document?.defaultView || Zotero.getMainWindow?.() || null,
                 });
               },
             },
@@ -2141,8 +2147,9 @@
               l10nID: "taxonomy-constellation-collection-explore",
               icon: iconUrl,
               onCommand: () => {
-                const win = Zotero.getMainWindow?.() || null;
-                const col = getActiveSelectedCollection(win?.ZoteroPane);
+                const zp = getActiveMainPane();
+                const win = zp?.document?.defaultView || Zotero.getMainWindow?.() || null;
+                const col = getActiveSelectedCollection(zp);
                 if (!col) return;
                 openConstellationWindow({
                   scope: {
