@@ -1,34 +1,31 @@
-# Contributing to Taxonomy Constellation for Zotero 7+
+# Contributing to Taxonomy Constellation for Zotero 7–10
 
-Thank you for your interest in contributing to **Taxonomy Constellation** (`Asstrole/zotero-taxonomy-constellation`)!
+Thank you for contributing to **Taxonomy Constellation for Zotero 7–10** (Layer 3 · Cross-Corpus Epistemic Synthesis of the **Aporia Atelier** Scholarly Research Suite).
 
-## Reporting Issues
+## Reporting Bugs & Feature Suggestions
 
-- Open a GitHub issue with your Zotero version, operating system, plugin version, corpus scope (Selected Items, Collection, Saved Search, or Demo), and steps to reproduce.
-- For graph discovery, canvas, or Mural export issues, attach a minimal anonymized fixture or screenshot (omit API keys and unpublished manuscript text).
+- **Recommended (1-Click Scrubbed Diagnostics):** Press **`F4`** (or click the emerald Stethoscope **Suite Doctor** / **`BETA`** header button) inside Obsidian or Zotero to run `$0.00` offline diagnostics, optionally attach `160+`/`110+`-selector privacy-blurred screenshots via **Capture Cart 2.0** (pasted/attached images display an explicit **`⚠️ Unredacted`** badge until scrubbed in 1 click via batch **`✨ Smart Black-out (N)`**), and click **`↗ Open Pre-Filled on GitHub`**. Suite Doctor automatically strips API keys, filesystem paths, emails, library IDs, and note prose.
+- **Manual GitHub Issue:** Include your OS, Obsidian or Zotero version, plugin version, and minimal anonymized steps to reproduce (never paste API keys, real participant names, or private manuscript prose).
 
-## Local Development
-
-The build, validation, and test suites use **Python 3** and **Node.js built-ins** with zero external dependencies:
+## Local Development & Verification
 
 ```bash
 git clone https://github.com/Asstrole/zotero-taxonomy-constellation.git
 cd zotero-taxonomy-constellation
-make test    # runs node --test test/*.test.js
-make build   # validates JS/XHTML/prefs, runs privacy & zero-flower gate, builds .xpi + update.json
-make pii     # runs scripts/pii-gate.mjs
+make test
+make build
+make pii
 ```
 
-To install into a local Zotero 7+ profile:
+## Architecture & Quality Guidelines
 
-```bash
-make install PROFILE=~/.zotero/zotero/<your-profile>.default
-```
+- Keep `addon/content/constellation-core.js`, `addon/content/visual-book-core.js`, and `addon/content/tag-tree-core.js` byte-identical (`cmp -s`) with their sibling **Aporia Atelier** repositories.
+- Keep the Constellation workspace and Standalone Advisor Briefs defaulting to eye-safe OLED Near-Black (`#05070a`, zero external CDNs) with full Light/Print support.
+- Remove all menus, preference panes, Suite Registry entries, and open windows cleanly inside `onMainWindowUnload` / `onShutdown`.
+- **Shared Module Byte-Parity (`cmp -s`):** Shared pure-JS cores and cross-app `pipeline-guide-*` modules across the 16-repository Aporia Atelier suite must remain byte-identical across every consuming repository and pass all unit tests + Zero-PII checks before opening a pull request.
 
-## Architecture & Byte-Parity Guidelines
+## Pull Requests
 
-- **Byte-Identical Shared Cores:** Do not fork `addon/content/constellation-core.js` or `addon/content/visual-book-core.js` independently. Core engine changes belong in the canonical pure-JS core and must maintain `cmp -s` byte-identical parity with the sibling Researcher Suite plugins (`obsidian-taxonomy-constellation`, `obsidian-taxonomy-triage`, and `zotero-taxonomy-triage`).
-- **True-Color Circular Dot Standard:** Use crisp vector circles (`#HEX`) and `<span style="color: #HEX;">●</span>` everywhere — zero retired flower glyphs (`U+1F338`).
-- **Eye-Safe OLED Default:** Keep the Constellation workspace and Standalone Advisor Briefs defaulting to OLED Near-Black (`#05070a`, `color-scheme: dark`) with zero external CDNs.
-- **Clean Lifecycle:** Every menu item, event listener, preference pane, Suite Registry entry, and window opened by the plugin must be removed cleanly inside `onMainWindowUnload` / `onShutdown`.
-- **Zero-PII Gate:** Ensure `make test`, `make build`, and `make pii` pass with zero errors before opening a pull request.
+1. Fork the repository and create a focused branch from `main`.
+2. Add or update unit tests using synthetic, zero-PII fixtures for any behavioral change.
+3. Verify all build, test, and privacy checks above pass with zero errors before submitting your pull request.

@@ -21,6 +21,8 @@
   let constellationWin = null;
   let lastConstellationBundle = null;
   const menuListeners = [];
+  const registeredMenuIds = [];
+  let usingMenuManager = false;
   const winKeyListeners = [];
   const uiChangeListeners = new Set();
   let unsubTriageCC = null;
@@ -292,22 +294,112 @@
     return ZoteroHarvester.filterArmedConstellationObjectives(getStandaloneObjectives());
   }
 
+  function detectWrongObjectivesBinaryOrExt(filePath, headBytes) {
+    const lower = String(filePath || "").trim().toLowerCase();
+    if (lower.endsWith(".qdpx")) {
+      return "Selected file is a REFI-QDA project archive (.qdpx), not a Research Objectives (.json / .md) file. Open .qdpx archives in Command Center → Share & Diff or Taxonomy Triage.";
+    }
+    if (lower.endsWith(".docx") || lower.endsWith(".odt")) {
+      return "Selected file is a word-processor manuscript (.docx/.odt), not a Research Objectives (.json / .md) file. Audit manuscripts in Citation Provenance Auditor.";
+    }
+    if (lower.endsWith(".zip")) {
+      return "Selected file is a ZIP archive (.zip), not a Research Objectives (.json / .md) file. Open Colleague Share Kit .zip archives in Command Center → Share & Diff.";
+    }
+    if (lower.endsWith(".pdf")) {
+      return "Selected file is a PDF document (.pdf), not a Research Objectives (.json / .md) file. Choose an Objectives .json or Methodology Pack .md file.";
+    }
+    if (headBytes && headBytes.length >= 4) {
+      if (headBytes[0] === 0x50 && headBytes[1] === 0x4b && (headBytes[2] === 0x03 || headBytes[2] === 0x05 || headBytes[2] === 0x07)) {
+        return "Selected file is a binary ZIP archive (.zip / .qdpx / .docx), not a Research Objectives (.json / .md) file. Open Share Kit .zip or .qdpx archives in Command Center → Share & Diff.";
+      }
+      if (headBytes.length >= 5 && headBytes[0] === 0x25 && headBytes[1] === 0x50 && headBytes[2] === 0x44 && headBytes[3] === 0x46 && headBytes[4] === 0x2d) {
+        return "Selected file is a PDF document (.pdf), not a Research Objectives (.json / .md) file. Choose an Objectives .json or Methodology Pack .md file.";
+      }
+      for (let i = 0; i < headBytes.length; i++) {
+        if (headBytes[i] === 0x00) {
+          return "Selected file is binary data, not a UTF-8 Research Objectives (.json / .md) file.";
+        }
+      }
+    }
+    return "";
+  }
+
+  function initFilePickerSafe(fp, w, title, mode) {
+    try {
+      fp.init((w && w.browsingContext) || w, title, mode);
+    } catch (_) {
+      fp.init(w, title, mode);
+    }
+  }
+
   async function importStandaloneObjectivesViaPicker(win = null) {
-    const w = win || Zotero.getMainWindow();
+    const w = win || Zotero.getMainWindow?.();
+    if (!w) return null;
     const fp = Components.classes["@mozilla.org/filepicker;1"].createInstance(Components.interfaces.nsIFilePicker);
-    fp.init(w.browsingContext || w, "Import Research Objectives or Methodology Pack (.json / .md)", fp.modeOpen);
+    initFilePickerSafe(fp, w, "Import Research Objectives or Methodology Pack (.json / .md)", fp.modeOpen);
     fp.appendFilter("Objectives & Methodology Packs (*.json; *.md; *.txt)", "*.json; *.md; *.txt");
     fp.appendFilters(fp.filterAll);
     const rv = await new Promise((resolve) => fp.open(resolve));
     if (rv !== fp.returnOK || !fp.file?.path) return null;
-    const text = await IOUtils.readUTF8(fp.file.path);
+    const pickedPath = fp.file.path;
+    const extErr = detectWrongObjectivesBinaryOrExt(pickedPath, null);
+    if (extErr) {
+      return { count: 0, objectives: [], error: extErr, path: pickedPath };
+    }
+    try {
+      if (typeof IOUtils.read === "function") {
+        const headBytes = await IOUtils.read(pickedPath, { maxBytes: 16 });
+        const magicErr = detectWrongObjectivesBinaryOrExt(pickedPath, headBytes);
+        if (magicErr) {
+          return { count: 0, objectives: [], error: magicErr, path: pickedPath };
+        }
+      }
+    } catch (_) {}
+    let text = "";
+    try {
+      text = await IOUtils.readUTF8(pickedPath);
+    } catch (_) {
+      return {
+        count: 0,
+        objectives: [],
+        error: "Selected file could not be read as UTF-8 text. Choose a Research Objectives (.json) or Methodology Pack (.md) file.",
+        path: pickedPath,
+      };
+    }
+    const trimmed = String(text || "").trim();
+    if (/<!--\s*AA_CHRONICLE_|^aa_chronicle_schema\s*:/im.test(trimmed)) {
+      return {
+        count: 0,
+        objectives: [],
+        error: "Selected file is a Study Chronicle (.md), not a Research Objectives pack. Open Study Chronicles in Command Center → Study Chronicle.",
+        path: pickedPath,
+      };
+    }
+    if (/"ao-blueprint-pack-v1"/.test(trimmed)) {
+      return {
+        count: 0,
+        objectives: [],
+        error: "Selected file is an Atelier Organon Blueprint Pack (.json), not a Research Objectives file. Import blueprints in Atelier Organon → Blueprint Studio.",
+        path: pickedPath,
+      };
+    }
     const imported = ZoteroHarvester.parseStandaloneObjectivesPayload(text);
-    if (!imported.length) return { count: 0, objectives: [] };
+    if (!imported.length) {
+      if (/"tpt-palette-v1"|"slots"\s*:/.test(trimmed)) {
+        return {
+          count: 0,
+          objectives: [],
+          error: "Selected file contains a 9-Slot Taxonomy Palette without Research Objectives. Import palettes in Taxonomy Constellation Preferences → Color Palette or Command Center → Palettes.",
+          path: pickedPath,
+        };
+      }
+      return { count: 0, objectives: [], path: pickedPath };
+    }
     const existing = getStandaloneObjectives();
     const byId = new Map(existing.map((p) => [p.id, p]));
     for (const p of imported) byId.set(p.id, p);
     const next = setStandaloneObjectives([...byId.values()]);
-    return { count: imported.length, objectives: next, path: fp.file.path };
+    return { count: imported.length, objectives: next, path: pickedPath };
   }
 
   // ── 3. Atelier Collector Themes, Swanson Milestone & Studio Focus Chime ────
@@ -371,7 +463,7 @@
       showProgressNote("✨ Epoché! Atelier Collector Mural Themes", [
         wasUnlocked
           ? "4 Atelier Collector Mural Themes active (Cyanotype · Parchment · Bauhaus · Synthwave)."
-          : "Unlocked 4 museum-grade Atelier Collector Mural Themes across the Researcher Suite!",
+          : "Unlocked 4 museum-grade Atelier Collector Mural Themes across Aporia Atelier!",
       ]);
     }
     notifyUiListeners("atelier-unlocked");
@@ -545,6 +637,84 @@
     };
   }
 
+  async function loadConstellationIrbScrubberFailClosed() {
+    let configuredKeyPath = "";
+    try {
+      configuredKeyPath = String(Zotero.Prefs.get(`${TPT_PREF}irb.keyPath`, true) || "").trim();
+    } catch (_) {}
+    if (!configuredKeyPath) {
+      return { active: false, scrubText: (s) => String(s == null ? "" : s) };
+    }
+    let parsedKey = null;
+    try {
+      if (typeof IOUtils === "undefined" || !(await IOUtils.exists(configuredKeyPath))) {
+        throw new Error(`Configured IRB key file not found: ${configuredKeyPath}`);
+      }
+      parsedKey = JSON.parse(await IOUtils.readUTF8(configuredKeyPath));
+    } catch (err) {
+      throw new Error(`IRB Shield fail-closed: cannot load IRB key (${(err && err.message) || err}). Aborting cloud AI synthesis.`);
+    }
+    const irbMod =
+      (typeof AporiaIrbShieldCore !== "undefined" && AporiaIrbShieldCore) ||
+      (typeof globalThis !== "undefined" && globalThis.AporiaIrbShieldCore) ||
+      null;
+    if (!parsedKey || typeof parsedKey !== "object" || Array.isArray(parsedKey)) {
+      throw new Error("IRB Shield fail-closed: invalid pseudonyms.json root schema.");
+    }
+    const store = irbMod && typeof irbMod.normalizePseudonymStore === "function"
+      ? irbMod.normalizePseudonymStore(parsedKey)
+      : null;
+    const rawEntries = Array.isArray(parsedKey.entries)
+      ? parsedKey.entries
+      : Array.isArray(parsedKey.participants)
+      ? parsedKey.participants
+      : Array.isArray(parsedKey.pseudonyms)
+      ? parsedKey.pseudonyms
+      : (store && Array.isArray(store.entries) ? store.entries : []);
+    const pairs = [];
+    for (const e of rawEntries) {
+      if (!e || e.enabled === false) continue;
+      const pseudo = String(e.pseudonym || e.token || e.code || "").trim();
+      if (!pseudo) continue;
+      const names = [e.real, e.original, e.realName, ...(Array.isArray(e.aliases) ? e.aliases : [])]
+        .map((x) => String(x || "").normalize("NFC").trim())
+        .filter((x) => x.length >= 2);
+      for (const nm of names) pairs.push({ nm, pseudo });
+    }
+    pairs.sort((a, b) => b.nm.length - a.nm.length);
+    const escRx = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const scrubText = (txt) => {
+      if (typeof txt !== "string" || !txt) return txt == null ? "" : String(txt);
+      let out = txt.normalize("NFC");
+      if (irbMod && typeof irbMod.scrubTextWithShield === "function" && store) {
+        const res = irbMod.scrubTextWithShield(out, store, { isExternal: true });
+        out = typeof res === "string" ? res : String((res && res.text) != null ? res.text : out);
+      }
+      for (const { nm, pseudo } of pairs) {
+        const pat = nm.split(/[\s_]+/).map(escRx).join("[\\s_]+");
+        out = out.replace(new RegExp(pat, "gi"), () => pseudo);
+      }
+      const low = out.toLowerCase();
+      for (const { nm } of pairs) {
+        if (low.includes(nm.toLowerCase())) {
+          throw new Error("IRB Shield fail-closed: unredacted participant identifier remained in outbound cloud synthesis prompt.");
+        }
+      }
+      return out;
+    };
+    return { active: true, scrubText };
+  }
+
+  async function scrubConstellationPromptIfCloud(cfg, promptObj) {
+    if (ConstellationCore.isLocalLLM(cfg)) return promptObj;
+    const shield = await loadConstellationIrbScrubberFailClosed();
+    if (!shield.active || !promptObj || typeof promptObj !== "object") return promptObj;
+    return Object.assign({}, promptObj, {
+      system: typeof promptObj.system === "string" ? shield.scrubText(promptObj.system) : promptObj.system,
+      user: typeof promptObj.user === "string" ? shield.scrubText(promptObj.user) : promptObj.user,
+    });
+  }
+
   async function runOptionalAiSynthesis({ corpus, offlineGraph, mode = "objective", activeProfiles = [], llmOverride = null } = {}) {
     const cfg = getLlmConfig();
     if (!llmOverride && !ConstellationCore.isLocalLLM(cfg) && !cfg.apiKey) {
@@ -563,7 +733,8 @@
           activeProfiles,
           llmConfig: cfg,
         });
-    const raw = llmOverride ? await llmOverride(cfg, promptObj) : await ConstellationCore.callLLM(cfg, promptObj, httpZotero);
+    const safePrompt = await scrubConstellationPromptIfCloud(cfg, promptObj);
+    const raw = llmOverride ? await llmOverride(cfg, safePrompt) : await ConstellationCore.callLLM(cfg, safePrompt, httpZotero);
     if (isEpoche) {
       return { track: "epoche", result: ConstellationCore.verifyTrackBResponse(raw, corpus, offlineGraph) };
     }
@@ -576,7 +747,8 @@
       throw new Error("Configure a BYOK API key or Local Ollama endpoint in Preferences to run Hostile Referee AI Q&A.");
     }
     const promptObj = ConstellationCore.buildReviewer2Prompt({ corpus, offlineGraph, llmConfig: cfg });
-    const raw = llmOverride ? await llmOverride(cfg, promptObj) : await ConstellationCore.callLLM(cfg, promptObj, httpZotero);
+    const safePrompt = await scrubConstellationPromptIfCloud(cfg, promptObj);
+    const raw = llmOverride ? await llmOverride(cfg, safePrompt) : await ConstellationCore.callLLM(cfg, safePrompt, httpZotero);
     return ConstellationCore.verifyReviewer2Response(raw, corpus);
   }
 
@@ -622,7 +794,7 @@
           version: Zotero.TaxonomyTriage?.version || "",
           tooltip: tptActive
             ? "Zotero Taxonomy Triage active (Command Center, armed Track A Objectives & shared BYOK credentials)"
-            : "Optional Layer 2 companion for AI PDF & Note triage, Visual Books & Researcher Suite Command Center",
+            : "Optional Layer 2 companion for AI PDF & Note triage, Visual Books & Aporia Atelier Command Center",
         },
         {
           id: "constellation",
@@ -651,8 +823,8 @@
     }
     Services.prompt.alert(
       parentWin || Zotero.getMainWindow(),
-      "Researcher Suite Command Center",
-      "Install Zotero Taxonomy Triage (v1.13.0+) to open the unified Researcher Suite Command Center. Standalone Research Objectives can still be imported in Taxonomy Constellation Preferences."
+      "Aporia Atelier Command Center",
+      "Install Zotero Taxonomy Triage (v1.13.0+) to open the unified Aporia Atelier Command Center. Standalone Research Objectives can still be imported in Taxonomy Constellation Preferences."
     );
     return null;
   }
@@ -889,6 +1061,7 @@
             attachTriageChangeListener();
           }
           if (detail?.id !== "zotero-taxonomy-constellation") {
+            syncConsolidatedMenus();
             notifyUiListeners(`registry:${event}`);
           }
         });
@@ -959,23 +1132,70 @@
     return Zotero.Libraries.userLibraryID;
   }
 
+  function normalizeCollectionRows(cols) {
+    const out = [];
+    const list = Array.isArray(cols)
+      ? cols
+      : cols && typeof cols.then !== "function" && typeof cols === "object"
+      ? typeof cols[Symbol.iterator] === "function"
+        ? [...cols]
+        : Object.values(cols)
+      : [];
+    for (const c of list) {
+      if (!c || c.deleted) continue;
+      out.push({
+        id: c.id,
+        key: c.key,
+        libraryID: c.libraryID,
+        name: String(c.name || "Untitled Collection"),
+        parentID: c.parentID || null,
+      });
+    }
+    out.sort((a, b) => a.name.localeCompare(b.name));
+    return out;
+  }
+
   function listCollections(libraryID = null) {
     const libID = libraryID || getActiveLibraryID();
-    const out = [];
     try {
-      const cols = Zotero.Collections.getByLibrary(libID, true) || [];
-      for (const c of cols) {
-        if (!c || c.deleted) continue;
-        out.push({
-          id: c.id,
-          key: c.key,
-          libraryID: c.libraryID,
-          name: String(c.name || "Untitled Collection"),
-          parentID: c.parentID || null,
-        });
-      }
+      const cols = Zotero.Collections.getByLibrary(libID, true);
+      if (cols && typeof cols.then === "function") return [];
+      return normalizeCollectionRows(cols);
     } catch (e) {
       logError(e);
+      return [];
+    }
+  }
+
+  async function listCollectionsAsync(libraryID = null) {
+    const libID = libraryID || getActiveLibraryID();
+    try {
+      const cols = await Zotero.Collections.getByLibrary(libID, true);
+      return normalizeCollectionRows(cols);
+    } catch (e) {
+      logError(e);
+      return [];
+    }
+  }
+
+  function normalizeSearchRows(raw, libID) {
+    const out = [];
+    const all = Array.isArray(raw)
+      ? raw
+      : raw && typeof raw.then !== "function" && typeof raw === "object"
+      ? typeof raw[Symbol.iterator] === "function"
+        ? [...raw]
+        : Object.values(raw)
+      : [];
+    for (const s of all) {
+      if (!s || s.deleted) continue;
+      if (s.libraryID != null && libID != null && Number(s.libraryID) !== Number(libID)) continue;
+      out.push({
+        id: s.id,
+        key: s.key,
+        libraryID: s.libraryID,
+        name: String(s.name || "Saved Search"),
+      });
     }
     out.sort((a, b) => a.name.localeCompare(b.name));
     return out;
@@ -983,7 +1203,6 @@
 
   function listSavedSearches(libraryID = null) {
     const libID = libraryID || getActiveLibraryID();
-    const out = [];
     try {
       let raw = null;
       if (typeof Zotero.Searches?.getByLibrary === "function") {
@@ -991,28 +1210,28 @@
       } else if (typeof Zotero.Searches?.getAll === "function") {
         raw = Zotero.Searches.getAll(libID);
       }
-      const all = Array.isArray(raw)
-        ? raw
-        : raw && typeof raw.then !== "function" && typeof raw === "object"
-        ? typeof raw[Symbol.iterator] === "function"
-          ? [...raw]
-          : Object.values(raw)
-        : [];
-      for (const s of all) {
-        if (!s || s.deleted) continue;
-        if (s.libraryID != null && libID != null && Number(s.libraryID) !== Number(libID)) continue;
-        out.push({
-          id: s.id,
-          key: s.key,
-          libraryID: s.libraryID,
-          name: String(s.name || "Saved Search"),
-        });
-      }
+      if (raw && typeof raw.then === "function") return [];
+      return normalizeSearchRows(raw, libID);
     } catch (e) {
       logError(e);
+      return [];
     }
-    out.sort((a, b) => a.name.localeCompare(b.name));
-    return out;
+  }
+
+  async function listSavedSearchesAsync(libraryID = null) {
+    const libID = libraryID || getActiveLibraryID();
+    try {
+      let raw = null;
+      if (typeof Zotero.Searches?.getByLibrary === "function") {
+        raw = await Zotero.Searches.getByLibrary(libID);
+      } else if (typeof Zotero.Searches?.getAll === "function") {
+        raw = await Zotero.Searches.getAll(libID);
+      }
+      return normalizeSearchRows(raw, libID);
+    } catch (e) {
+      logError(e);
+      return [];
+    }
   }
 
   async function harvestScope(scope = { kind: "selected" }) {
@@ -1028,7 +1247,10 @@
       req.label = req.label || `Selected Items (${req.items.length})`;
     } else if (req.kind === "collection" && !req.collection) {
       if (req.collectionID != null) {
-        req.collection = Zotero.Collections.get(req.collectionID);
+        req.collection =
+          typeof Zotero.Collections?.getAsync === "function"
+            ? await Zotero.Collections.getAsync(req.collectionID)
+            : Zotero.Collections.get(req.collectionID);
       } else {
         req.collection = getActiveSelectedCollection();
       }
@@ -1036,7 +1258,10 @@
         req.recursive = getPref("recursiveSubcollections", true) !== false;
       }
     } else if (req.kind === "saved-search" && !req.search && req.searchID != null) {
-      req.search = Zotero.Searches.get(req.searchID);
+      req.search =
+        typeof Zotero.Searches?.getAsync === "function"
+          ? await Zotero.Searches.getAsync(req.searchID)
+          : Zotero.Searches.get(req.searchID);
     } else if (req.kind === "library" && !req.libraryID) {
       req.libraryID = getActiveLibraryID();
     }
@@ -1059,7 +1284,10 @@
   // ── 7. Native Zotero PDF Reader & Item Navigation + dc:relation Writer ─────
 
   async function resolveZoteroItemBySource(source, keyOverride = "") {
-    const key = String(keyOverride || source?.zotero?.parentKey || "").trim();
+    if (!keyOverride && source && typeof source.addRelatedItem === "function") {
+      return source;
+    }
+    const key = String(keyOverride || source?.zotero?.parentKey || source?.zoteroItemKey || "").trim();
     if (!key) return null;
     let libID = Number(source?.zotero?.libraryId || 0);
     if (!libID || Number.isNaN(libID)) {
@@ -1211,8 +1439,20 @@
     itemB.addRelatedItem(itemA);
     await itemA.saveTx();
     await itemB.saveTx();
+    const labelA =
+      srcA?.displayAuthorYear ||
+      srcA?.title ||
+      (typeof itemA.getField === "function" ? itemA.getField("title") : "") ||
+      itemA.key ||
+      "Source A";
+    const labelB =
+      srcB?.displayAuthorYear ||
+      srcB?.title ||
+      (typeof itemB.getField === "function" ? itemB.getField("title") : "") ||
+      itemB.key ||
+      "Source B";
     showProgressNote("🔗 Linked Zotero Related Items", [
-      `${srcA.displayAuthorYear} ↔ ${srcB.displayAuthorYear}`,
+      `${labelA} ↔ ${labelB}`,
     ]);
     return true;
   }
@@ -1302,9 +1542,10 @@
   // ── 8. Exporters (SVG, PDF, HTML Brief, CSV, MD, Excalidraw & Zotero Notes) ─
 
   async function saveTextViaPicker(win, defaultName, content, { title = "Save Export", filterLabel = "All Files", filterMask = "*" } = {}) {
-    const w = win || (!isDead(constellationWin) ? constellationWin : null) || Zotero.getMainWindow();
+    const w = win || (!isDead(constellationWin) ? constellationWin : null) || Zotero.getMainWindow?.();
+    if (!w) return null;
     const fp = Components.classes["@mozilla.org/filepicker;1"].createInstance(Components.interfaces.nsIFilePicker);
-    fp.init(w.browsingContext || w, title, fp.modeSave);
+    initFilePickerSafe(fp, w, title, fp.modeSave);
     const rawName = String(defaultName || "Constellation_Export").trim();
     const extMatch = /(\.[a-z0-9.]{1,16})$/i.exec(rawName);
     const ext = extMatch ? extMatch[1] : ".txt";
@@ -1320,9 +1561,10 @@
   }
 
   async function saveBinaryViaPicker(win, defaultName, bytes, { title = "Save Binary Export", filterLabel = "PDF Document (*.pdf)", filterMask = "*.pdf" } = {}) {
-    const w = win || (!isDead(constellationWin) ? constellationWin : null) || Zotero.getMainWindow();
+    const w = win || (!isDead(constellationWin) ? constellationWin : null) || Zotero.getMainWindow?.();
+    if (!w) return null;
     const fp = Components.classes["@mozilla.org/filepicker;1"].createInstance(Components.interfaces.nsIFilePicker);
-    fp.init(w.browsingContext || w, title, fp.modeSave);
+    initFilePickerSafe(fp, w, title, fp.modeSave);
     const rawName = String(defaultName || "Constellation_Mural.pdf").trim();
     const extMatch = /(\.[a-z0-9]{1,8})$/i.exec(rawName);
     const ext = extMatch ? extMatch[1] : ".pdf";
@@ -1424,6 +1666,26 @@
         filterMask: "*.html",
       };
     }
+    if (kind === "paradigm-timeline-svg") {
+      const svg = ConstellationCore.renderParadigmTimelineSVG(corpus, offlineGraph, { theme });
+      return {
+        fileName: `Paradigm Timeline - ${scopeSlug}.svg`,
+        content: svg,
+        isBinary: false,
+        filterLabel: "SVG Vector Graphic (*.svg)",
+        filterMask: "*.svg",
+      };
+    }
+    if (kind === "prisma-tarcis-md") {
+      const md = ConstellationCore.formatPrismaTarcisLogMD(state.snowballResult, { scopeName: corpus.scopeLabel || "Corpus" });
+      return {
+        fileName: `PRISMA TARCiS Log - ${scopeSlug}.md`,
+        content: md,
+        isBinary: false,
+        filterLabel: "Markdown (*.md)",
+        filterMask: "*.md",
+      };
+    }
     if (kind === "obsidian-base") {
       const yaml = ConstellationCore.exportObsidianBaseYAML({
         scopeFolder: "_Literature_Notes",
@@ -1506,7 +1768,8 @@
     const targetName = String(name || "").trim();
     if (!targetName) return null;
     const libID = libraryID || Zotero.Libraries.userLibraryID;
-    const allCols = Zotero.Collections.getByLibrary(libID, false) || [];
+    const rawCols = await Zotero.Collections.getByLibrary(libID, false);
+    const allCols = Array.isArray(rawCols) ? rawCols : [];
     const existing = allCols.find((c) => c && String(c.name || "").trim() === targetName);
     if (existing) return existing;
     const col = new Zotero.Collection();
@@ -1565,6 +1828,83 @@
     await note.saveTx();
     showProgressNote("🎲 Logged Serendipity Hypothesis Note to Zotero", [
       colName ? `Saved in ${colName}` : "Saved to My Library",
+    ]);
+    return note;
+  }
+
+  function escDialHtml(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  async function saveDialecticalPairAsZoteroNote(payload, { libraryID = null, collectionName = null } = {}) {
+    const p = payload || {};
+    const srcA = p.sourceA || {};
+    const srcB = p.sourceB || {};
+    const atomA = p.atomA || null;
+    const atomB = p.atomB || null;
+    const stance = String(p.stance || "Contradicts").trim();
+    const synthesis = String(p.synthesis || "").trim();
+    const libID = libraryID || getActiveLibraryID() || Zotero.Libraries.userLibraryID;
+    const colName = String(collectionName ?? getPref("reportCollection", "🌌 Constellation Reports")).trim();
+
+    const lblA = escDialHtml(srcA.displayAuthorYear || srcA.title || "Source A");
+    const lblB = escDialHtml(srcB.displayAuthorYear || srcB.title || "Source B");
+    const safeZotHref = (u) => {
+      const s = String(u || "").trim();
+      return /^zotero:\/\//i.test(s) ? escDialHtml(s) : "";
+    };
+    const hrefA = safeZotHref(atomA && atomA.backlinks && atomA.backlinks.zoteroPdfUri);
+    const hrefB = safeZotHref(atomB && atomB.backlinks && atomB.backlinks.zoteroPdfUri);
+    const linkA = hrefA ? ` (<a href="${hrefA}">p. ${escDialHtml(atomA.pageLabel || "1")}</a>)` : "";
+    const linkB = hrefB ? ` (<a href="${hrefB}">p. ${escDialHtml(atomB.pageLabel || "1")}</a>)` : "";
+    const qA = atomA ? `&ldquo;${escDialHtml(atomA.verbatimQuote)}&rdquo;${linkA}` : `<em>${escDialHtml(srcA.title || "")}</em>`;
+    const qB = atomB ? `&ldquo;${escDialHtml(atomB.verbatimQuote)}&rdquo;${linkB}` : `<em>${escDialHtml(srcB.title || "")}</em>`;
+
+    const html = [
+      `<div data-tct-dialectical-pair="1">`,
+      `<h1>Dialectical Pair (${escDialHtml(stance)}): ${lblA} &harr; ${lblB}</h1>`,
+      `<blockquote><p><strong>Thesis (${lblA}):</strong> ${qA}</p>`,
+      `<p><strong>${escDialHtml(stance)} (${lblB}):</strong> ${qB}</p></blockquote>`,
+      synthesis ? `<p><strong>Dialectical Synthesis:</strong> ${escDialHtml(synthesis)}</p>` : "",
+      `</div>`,
+    ].filter(Boolean).join("\n");
+
+    const caps = inspectZoteroLibraryCapabilities(libID);
+    if (!caps.canWriteNotes) return saveNoteHtmlLocallyFallback(html, "Dialectical Pair Synthesis", caps);
+
+    const note = new Zotero.Item("note");
+    note.libraryID = libID;
+    note.setNote(html);
+    note.addTag("#constellation-synthesis");
+    note.addTag("#dialectical-pair");
+    if (colName) {
+      const col = await findOrCreateCollectionByName(libID, colName);
+      if (col) note.addToCollection(col.id);
+    }
+    await note.saveTx();
+
+    if (p.linkDcRelation !== false) {
+      const keyA = (srcA.zotero && srcA.zotero.parentKey) || srcA.zoteroItemKey || "";
+      const keyB = (srcB.zotero && srcB.zotero.parentKey) || srcB.zoteroItemKey || "";
+      if (keyA && keyB) {
+        try {
+          const normSrcA = srcA.zotero && srcA.zotero.parentKey
+            ? srcA
+            : Object.assign({}, srcA, { zotero: { parentKey: keyA, libraryId: libID } });
+          const normSrcB = srcB.zotero && srcB.zotero.parentKey
+            ? srcB
+            : Object.assign({}, srcB, { zotero: { parentKey: keyB, libraryId: libID } });
+          await linkZoteroDcRelation(normSrcA, normSrcB);
+        } catch (_) {}
+      }
+    }
+
+    showProgressNote("⚖️ Saved Dialectical Pair Note to Zotero", [
+      `${srcA.displayAuthorYear || "Paper A"} ↔ ${srcB.displayAuthorYear || "Paper B"} (${stance})`,
     ]);
     return note;
   }
@@ -1671,11 +2011,173 @@
 
   // ── 10. Zotero 7 Menus & Preference Pane (Zero Leaks on Shutdown) ──────────
 
+  let menusConsolidated = false;
+
+  function isMenuConsolidated() {
+    try {
+      return Boolean(
+        Zotero.ResearcherSuiteRegistry &&
+        typeof Zotero.ResearcherSuiteRegistry.isMenuConsolidated === "function" &&
+        Zotero.ResearcherSuiteRegistry.isMenuConsolidated()
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function syncConsolidatedMenus() {
+    if (!alive) return;
+    const nextConsolidated = isMenuConsolidated();
+    if (nextConsolidated === menusConsolidated && (usingMenuManager || menuListeners.length > 0)) return;
+    menusConsolidated = nextConsolidated;
+    unregisterMenusViaManager();
+    for (const win of Zotero.getMainWindows?.() || []) {
+      removeMainMenus(win);
+    }
+    registerMenusViaManager();
+    for (const win of Zotero.getMainWindows?.() || []) {
+      addMainMenus(win);
+    }
+  }
+
+  function unregisterMenusViaManager() {
+    while (registeredMenuIds.length) {
+      const id = registeredMenuIds.pop();
+      try {
+        Zotero.MenuManager?.unregisterMenu?.(id);
+      } catch (_) {}
+    }
+    usingMenuManager = false;
+  }
+
+  function registerMenusViaManager() {
+    if (!Zotero.MenuManager || typeof Zotero.MenuManager.registerMenu !== "function") {
+      return false;
+    }
+    try {
+      const iconUrl = (typeof rootURI === "string" ? rootURI : "") + "content/icons/icon.svg";
+      const toolsMenuId = Zotero.MenuManager.registerMenu({
+        menuID: "tct-tools-menu",
+        pluginID: addonID,
+        target: "main/menubar/tools",
+        menus: [
+          {
+            menuType: "menuitem",
+            l10nID: "taxonomy-constellation-tools-open",
+            icon: iconUrl,
+            onCommand: () => {
+              const sel = getSelectedItemsSync();
+              const win = Zotero.getMainWindow?.() || null;
+              const col = getActiveSelectedCollection(win?.ZoteroPane);
+              const scope = sel.length >= 2
+                ? { kind: "items", items: sel, label: `Selected Items (${sel.length})` }
+                : col
+                ? { kind: "collection", collection: col, recursive: getPref("recursiveSubcollections", true) !== false }
+                : sel.length === 1
+                ? { kind: "items", items: sel, label: "Selected Items (1)" }
+                : { kind: "demo" };
+              openConstellationWindow({ scope, parentWin: win });
+            },
+          },
+          {
+            menuType: "menuitem",
+            l10nID: "taxonomy-constellation-tools-demo",
+            icon: iconUrl,
+            onCommand: () => openConstellationWindow({ scope: { kind: "demo" }, parentWin: Zotero.getMainWindow?.() || null }),
+          },
+          {
+            menuType: "menuitem",
+            l10nID: "taxonomy-constellation-tools-settings",
+            onCommand: () => openPreferencesPane(),
+          },
+        ],
+      });
+      if (toolsMenuId) registeredMenuIds.push(toolsMenuId);
+
+      let itemMenuId = true;
+      let colMenuId = true;
+      if (!isMenuConsolidated()) {
+        itemMenuId = Zotero.MenuManager.registerMenu({
+          menuID: "tct-item-menu",
+          pluginID: addonID,
+          target: "main/library/item",
+          menus: [
+            {
+              menuType: "menuitem",
+              l10nID: "taxonomy-constellation-item-explore",
+              icon: iconUrl,
+              onCommand: () => {
+                const sel = getSelectedItemsSync();
+                openConstellationWindow({
+                  scope: { kind: "items", items: sel, label: `Selected Items (${sel.length})` },
+                  parentWin: Zotero.getMainWindow?.() || null,
+                });
+              },
+            },
+          ],
+        });
+        if (itemMenuId && itemMenuId !== true) registeredMenuIds.push(itemMenuId);
+
+        colMenuId = Zotero.MenuManager.registerMenu({
+          menuID: "tct-collection-menu",
+          pluginID: addonID,
+          target: "main/library/collection",
+          menus: [
+            {
+              menuType: "menuitem",
+              l10nID: "taxonomy-constellation-collection-explore",
+              icon: iconUrl,
+              onCommand: () => {
+                const win = Zotero.getMainWindow?.() || null;
+                const col = getActiveSelectedCollection(win?.ZoteroPane);
+                if (!col) return;
+                openConstellationWindow({
+                  scope: {
+                    kind: "collection",
+                    collection: col,
+                    recursive: getPref("recursiveSubcollections", true) !== false,
+                  },
+                  parentWin: win,
+                });
+              },
+            },
+          ],
+        });
+        if (colMenuId && colMenuId !== true) registeredMenuIds.push(colMenuId);
+      }
+
+      if (!toolsMenuId || !itemMenuId || !colMenuId) {
+        unregisterMenusViaManager();
+        return false;
+      }
+      usingMenuManager = true;
+      return true;
+    } catch (e) {
+      logError(e);
+      unregisterMenusViaManager();
+      return false;
+    }
+  }
+
   function addMainMenus(win) {
     if (isDead(win) || !win.document) return;
     const doc = win.document;
 
-    // 1. Tools menu
+    // 4. Alt+Shift+E Epoché Easter Egg shortcut (suite-wide Atelier unlock)
+    if (!win._tctEpochKeyBound) {
+      const onEpochKey = (ev) => {
+        if (!alive) return;
+        if (ev.altKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && String(ev.key || "").toUpperCase() === "E") {
+          unlockAtelierThemes({ win, silent: false });
+        }
+      };
+      win._tctEpochKeyBound = true;
+      win.addEventListener("keydown", onEpochKey, true);
+      winKeyListeners.push({ win, handler: onEpochKey });
+    }
+    if (usingMenuManager) return;
+
+    // 1. Tools menu (XUL fallback for Zotero 7 or when MenuManager is unavailable)
     const toolsPopup = doc.getElementById("menu_ToolsPopup");
     if (toolsPopup && !doc.getElementById(TOOLS_OPEN_ID)) {
       const miOpen = doc.createXULElement("menuitem");
@@ -1745,7 +2247,7 @@
             itemMenu.appendChild(mi);
           }
           const sel = getSelectedItemsSync();
-          const show = sel.length > 0;
+          const show = !isMenuConsolidated() && sel.length > 0;
           sep.hidden = !show;
           mi.hidden = !show;
           if (show) {
@@ -1798,7 +2300,7 @@
             });
             colMenu.appendChild(mi);
           }
-          const hasCol = Boolean(getActiveSelectedCollection(win.ZoteroPane));
+          const hasCol = !isMenuConsolidated() && Boolean(getActiveSelectedCollection(win.ZoteroPane));
           sep.hidden = !hasCol;
           mi.hidden = !hasCol;
         } catch (e) {
@@ -1807,19 +2309,6 @@
       };
       colMenu.addEventListener("popupshowing", colHandler);
       menuListeners.push({ doc, popup: colMenu, handler: colHandler, prop: "_tctBound" });
-    }
-
-    // 4. Alt+Shift+E Epoché Easter Egg shortcut (suite-wide Atelier unlock)
-    if (!win._tctEpochKeyBound) {
-      const onEpochKey = (ev) => {
-        if (!alive) return;
-        if (ev.altKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && String(ev.key || "").toUpperCase() === "E") {
-          unlockAtelierThemes({ win, silent: false });
-        }
-      };
-      win._tctEpochKeyBound = true;
-      win.addEventListener("keydown", onEpochKey, true);
-      winKeyListeners.push({ win, handler: onEpochKey });
     }
   }
 
@@ -1852,7 +2341,12 @@
       prefPaneID = await Zotero.PreferencePanes.register({
         pluginID: addonID,
         src: rootURI + "content/preferences.xhtml",
-        scripts: [rootURI + "content/preferences.js"],
+        scripts: [
+          rootURI + "content/pipeline-guide-core.js",
+          rootURI + "content/pipeline-guide-zotero.js",
+          rootURI + "content/preferences.js",
+        ],
+        stylesheets: [rootURI + "content/pipeline-guide-zotero.css"],
         label: "Taxonomy Constellation",
         image: rootURI + "content/icons/icon.svg",
       });
@@ -1916,7 +2410,9 @@
       openCommandCenter,
       onSuiteChange,
       listCollections,
+      listCollectionsAsync,
       listSavedSearches,
+      listSavedSearchesAsync,
       getSelectedItems: getSelectedItemsSync,
       getActiveSelectedCollection,
       harvestScope,
@@ -1931,6 +2427,7 @@
       exportViaPicker,
       saveSynthesisReportAsZoteroNote,
       saveSerendipityHypothesisAsZoteroNote,
+      saveDialecticalPairAsZoteroNote,
       openConstellationWindow,
       isWindowReachable: isConstellationWindowReachable,
       showProgressNote,
@@ -1938,26 +2435,43 @@
     hooks: {
       async onStartup() {
         alive = true;
-        registerWithSuiteRegistry();
         await registerPrefPane();
+        for (const win of Zotero.getMainWindows()) {
+          win?.MozXULElement?.insertFTLIfNeeded?.("taxonomy-constellation.ftl");
+        }
+        menusConsolidated = isMenuConsolidated();
+        registerMenusViaManager();
         for (const win of Zotero.getMainWindows()) addMainMenus(win);
+        registerWithSuiteRegistry();
         log(`v${addonVersion} started`);
       },
       async onMainWindowLoad(win) {
+        win?.MozXULElement?.insertFTLIfNeeded?.("taxonomy-constellation.ftl");
         addMainMenus(win);
       },
       async onMainWindowUnload(win) {
+        try {
+          const pg = win?.AporiaPipelineGuideZotero || (typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null);
+          pg?.teardownZoteroWindowOverlays?.(win);
+        } catch (_) {}
         removeMainMenus(win);
       },
       async onShutdown() {
         alive = false;
         lastConstellationBundle = null;
+        unregisterMenusViaManager();
         unregisterFromSuiteRegistry();
         try {
           if (constellationWin && !isDead(constellationWin)) constellationWin.close();
           constellationWin = null;
         } catch (_) {}
-        for (const win of Zotero.getMainWindows()) removeMainMenus(win);
+        for (const win of Zotero.getMainWindows()) {
+          try {
+            const pg = win?.AporiaPipelineGuideZotero || (typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null);
+            pg?.teardownZoteroWindowOverlays?.(win);
+          } catch (_) {}
+          removeMainMenus(win);
+        }
         if (prefPaneID && Zotero.PreferencePanes?.unregister) {
           try {
             Zotero.PreferencePanes.unregister(prefPaneID);

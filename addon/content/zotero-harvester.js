@@ -580,6 +580,146 @@
     const host = hostObj && (typeof hostObj === "object" || typeof hostObj === "function") ? hostObj : {};
     if (host[propName] && typeof host[propName].registerPlugin === "function") {
       const existing = host[propName];
+      const extraListeners = new Set();
+      const notifyExtra = (event, detail) => {
+        for (const fn of [...extraListeners]) {
+          try { fn(event, detail); } catch (_) {}
+        }
+      };
+      if (typeof existing.subscribe !== "function" && typeof existing.onChange !== "function") {
+        const polyListeners = new Set();
+        const notifyPoly = (event, detail) => {
+          for (const fn of [...polyListeners]) {
+            try { fn(event, detail); } catch (_) {}
+          }
+        };
+        existing.subscribe = function (listener) {
+          if (typeof listener !== "function") return () => {};
+          polyListeners.add(listener);
+          extraListeners.add(listener);
+          return () => {
+            polyListeners.delete(listener);
+            extraListeners.delete(listener);
+          };
+        };
+        existing.onChange = existing.subscribe;
+        if (!existing._aporiaNotifyingWrapped && !existing._ccNotifyingWrapped) {
+          existing._aporiaNotifyingWrapped = true;
+          const rawReg = existing.registerPlugin;
+          const origRegister = rawReg.bind(existing);
+          existing.registerPlugin = function (descriptor) {
+            const res = origRegister(descriptor);
+            if (res && typeof res === "object" && descriptor && typeof descriptor === "object") {
+              try {
+                for (const k of Object.keys(descriptor)) {
+                  if (!(k in res)) res[k] = descriptor[k];
+                }
+              } catch (_) {}
+            }
+            notifyPoly("register", res || descriptor);
+            return res;
+          };
+          if (existing.register === rawReg) existing.register = existing.registerPlugin;
+          if (typeof existing.unregisterPlugin === "function") {
+            const rawUnreg = existing.unregisterPlugin;
+            const origUnregister = rawUnreg.bind(existing);
+            existing.unregisterPlugin = function (id) {
+              const res = origUnregister(id);
+              notifyPoly("unregister", { id: String(id || "").trim() });
+              return res;
+            };
+            if (existing.unregister === rawUnreg) existing.unregister = existing.unregisterPlugin;
+          }
+        }
+      } else {
+        if (typeof existing.subscribe !== "function" && typeof existing.onChange === "function") {
+          existing.subscribe = existing.onChange;
+        }
+        if (typeof existing.onChange !== "function" && typeof existing.subscribe === "function") {
+          existing.onChange = existing.subscribe;
+        }
+        if (!existing._aporiaExtraSubWrapped && !existing._ccExtraSubWrapped && typeof existing.subscribe === "function") {
+          existing._aporiaExtraSubWrapped = true;
+          const origSub = existing.subscribe.bind(existing);
+          const wrappedSub = function (listener) {
+            if (typeof listener !== "function") return () => {};
+            extraListeners.add(listener);
+            const unsubOrig = origSub(listener);
+            return () => {
+              extraListeners.delete(listener);
+              if (typeof unsubOrig === "function") unsubOrig();
+            };
+          };
+          existing.subscribe = wrappedSub;
+          existing.onChange = wrappedSub;
+        }
+        if (!existing._aporiaCapPreservedWrapped && !existing._ccCapPreservedWrapped) {
+          existing._aporiaCapPreservedWrapped = true;
+          const rawReg = existing.registerPlugin;
+          const origRegister = rawReg.bind(existing);
+          existing.registerPlugin = function (descriptor) {
+            const res = origRegister(descriptor);
+            if (res && typeof res === "object" && descriptor && typeof descriptor === "object") {
+              try {
+                for (const k of Object.keys(descriptor)) {
+                  if (!(k in res)) res[k] = descriptor[k];
+                }
+              } catch (_) {}
+            }
+            return res;
+          };
+          if (existing.register === rawReg) existing.register = existing.registerPlugin;
+        }
+      }
+      if (typeof existing.getPlugin !== "function") {
+        existing.getPlugin = function (id) {
+          const cleanId = String(id || "").trim();
+          const list = typeof existing.listPlugins === "function" ? existing.listPlugins() : [];
+          return list.find((p) => p && String(p.id || "").trim() === cleanId) || null;
+        };
+      }
+      if (typeof existing.registerAssetFolder !== "function" || typeof existing.listAssetFolders !== "function") {
+        const extraFolders = new Map();
+        if (typeof existing.registerAssetFolder !== "function") {
+          existing.registerAssetFolder = function (folderPath, meta = {}) {
+            const clean = String(folderPath || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").trim();
+            if (!clean) return false;
+            extraFolders.set(clean.toLowerCase(), Object.assign({ path: clean }, meta || {}));
+            notifyExtra("registerAssetFolder", { path: clean });
+            return true;
+          };
+        }
+        if (typeof existing.listAssetFolders !== "function") {
+          existing.listAssetFolders = function () {
+            const out = new Map();
+            for (const [k, v] of extraFolders.entries()) out.set(k, v);
+            for (const p of typeof existing.listPlugins === "function" ? existing.listPlugins() : []) {
+              const folders = [];
+              if (Array.isArray(p.assetFolders)) folders.push(...p.assetFolders);
+              if (typeof p.getAssetFolders === "function") {
+                try {
+                  const dyn = p.getAssetFolders();
+                  if (Array.isArray(dyn)) folders.push(...dyn);
+                } catch (_) {}
+              }
+              for (const f of folders) {
+                const rawPath = typeof f === "string" ? f : f && f.path;
+                const clean = String(rawPath || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").trim();
+                if (!clean) continue;
+                const key = clean.toLowerCase();
+                if (!out.has(key)) {
+                  out.set(key, {
+                    path: clean,
+                    pluginId: p.id,
+                    category: typeof f === "object" && f ? String(f.category || "") : "",
+                  });
+                }
+              }
+            }
+            return [...out.values()];
+          };
+        }
+      }
       if (typeof existing.getEgoNeighbors !== "function") {
         existing.getEgoNeighbors = function (keyOrQuery, opts = {}) {
           const list = typeof existing.listPlugins === "function" ? existing.listPlugins() : [];
@@ -621,34 +761,56 @@
       }
     };
 
+    const registerPlugin = function (descriptor) {
+      if (!descriptor || typeof descriptor !== "object" || !descriptor.id) {
+        throw new Error("Suite plugin descriptor requires a non-empty id");
+      }
+      const id = String(descriptor.id).trim();
+      const entry = Object.assign({}, descriptor, {
+        id,
+        name: String(descriptor.name || id).trim(),
+        layer: Number.isFinite(Number(descriptor.layer)) ? Number(descriptor.layer) : 99,
+        version: String(descriptor.version || "").trim(),
+        getHealth: typeof descriptor.getHealth === "function" ? descriptor.getHealth : null,
+        getPalette: typeof descriptor.getPalette === "function" ? descriptor.getPalette : null,
+        applyPalette: typeof descriptor.applyPalette === "function" ? descriptor.applyPalette : null,
+        getActions: typeof descriptor.getActions === "function" ? descriptor.getActions : null,
+        getEgoNeighbors: typeof descriptor.getEgoNeighbors === "function" ? descriptor.getEgoNeighbors : null,
+        focusPaper: typeof descriptor.focusPaper === "function" ? descriptor.focusPaper : null,
+        assetFolders: Array.isArray(descriptor.assetFolders) ? descriptor.assetFolders.slice() : [],
+        getAssetFolders: typeof descriptor.getAssetFolders === "function" ? descriptor.getAssetFolders : null,
+        registeredAt: new Date().toISOString(),
+      });
+      plugins.set(id, entry);
+      notify("register", entry);
+      return entry;
+    };
+    const unregisterPlugin = function (id) {
+      const key = String(id || "").trim();
+      if (!plugins.has(key)) return false;
+      const prev = plugins.get(key);
+      plugins.delete(key);
+      notify("unregister", prev);
+      return true;
+    };
+    const listPlugins = function () {
+      return [...plugins.values()].sort((a, b) => a.layer - b.layer || a.name.localeCompare(b.name));
+    };
+    const subscribe = function (fn) {
+      if (typeof fn !== "function") return () => {};
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    };
+
     const registry = {
       version: "1.2",
-      registerPlugin(descriptor) {
-        if (!descriptor || typeof descriptor !== "object" || !descriptor.id) {
-          throw new Error("Suite plugin descriptor requires a non-empty id");
-        }
-        const id = String(descriptor.id).trim();
-        const entry = {
-          id,
-          name: String(descriptor.name || id).trim(),
-          layer: Number.isFinite(Number(descriptor.layer)) ? Number(descriptor.layer) : 99,
-          version: String(descriptor.version || "").trim(),
-          getHealth: typeof descriptor.getHealth === "function" ? descriptor.getHealth : null,
-          getPalette: typeof descriptor.getPalette === "function" ? descriptor.getPalette : null,
-          applyPalette: typeof descriptor.applyPalette === "function" ? descriptor.applyPalette : null,
-          getActions: typeof descriptor.getActions === "function" ? descriptor.getActions : null,
-          getEgoNeighbors: typeof descriptor.getEgoNeighbors === "function" ? descriptor.getEgoNeighbors : null,
-          focusPaper: typeof descriptor.focusPaper === "function" ? descriptor.focusPaper : null,
-          assetFolders: Array.isArray(descriptor.assetFolders) ? descriptor.assetFolders.slice() : [],
-          getAssetFolders: typeof descriptor.getAssetFolders === "function" ? descriptor.getAssetFolders : null,
-          registeredAt: new Date().toISOString(),
-        };
-        plugins.set(id, entry);
-        notify("register", entry);
-        return entry;
-      },
+      plugins,
+      registerPlugin,
+      unregisterPlugin,
+      register: registerPlugin,
+      unregister: unregisterPlugin,
       getEgoNeighbors(keyOrQuery, opts = {}) {
-        for (const p of registry.listPlugins()) {
+        for (const p of listPlugins()) {
           if (p && typeof p.getEgoNeighbors === "function") {
             try {
               const res = p.getEgoNeighbors(keyOrQuery, opts);
@@ -659,7 +821,7 @@
         return [];
       },
       focusPaper(keyOrQuery, opts = {}) {
-        for (const p of registry.listPlugins()) {
+        for (const p of listPlugins()) {
           if (p && typeof p.focusPaper === "function") {
             try {
               return p.focusPaper(keyOrQuery, opts);
@@ -668,24 +830,16 @@
         }
         return false;
       },
-      unregisterPlugin(id) {
-        const key = String(id || "").trim();
-        if (!plugins.has(key)) return false;
-        const prev = plugins.get(key);
-        plugins.delete(key);
-        notify("unregister", prev);
-        return true;
-      },
       getPlugin(id) {
         return plugins.get(String(id || "").trim()) || null;
       },
-      listPlugins() {
-        return [...plugins.values()].sort((a, b) => a.layer - b.layer || a.name.localeCompare(b.name));
-      },
+      listPlugins,
+      list: listPlugins,
       registerAssetFolder(folderPath, meta = {}) {
         const clean = String(folderPath || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").trim();
         if (!clean) return false;
         extraAssetFolders.set(clean.toLowerCase(), Object.assign({ path: clean }, meta || {}));
+        notify("registerAssetFolder", { path: clean });
         return true;
       },
       listAssetFolders() {
@@ -716,11 +870,8 @@
         }
         return [...out.values()];
       },
-      subscribe(fn) {
-        if (typeof fn !== "function") return () => {};
-        listeners.add(fn);
-        return () => listeners.delete(fn);
-      },
+      subscribe,
+      onChange: subscribe,
     };
 
     host[propName] = registry;

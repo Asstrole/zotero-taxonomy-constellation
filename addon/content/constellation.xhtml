@@ -1,12 +1,14 @@
 <window id="tct-constellation-window"
         windowtype="tct-constellation-window"
-        title="🌌 Taxonomy Constellation — Cross-Corpus Epistemic Synthesis"
-        style="background: #05070a; color-scheme: dark;"
+        title="Taxonomy Constellation — Cross-Corpus Epistemic Synthesis"
         onload="window.TaxonomyConstellationUI &amp;&amp; window.TaxonomyConstellationUI.init()"
         onunload="window.TaxonomyConstellationUI &amp;&amp; window.TaxonomyConstellationUI.cleanup()"
         xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
         xmlns:html="http://www.w3.org/1999/xhtml">
   <html:link rel="stylesheet" href="chrome://taxonomy-constellation/content/constellation.css"/>
-  <html:div id="tct-root" class="tct-root" data-theme="dark"></html:div>
+  <html:link rel="stylesheet" href="chrome://taxonomy-constellation/content/pipeline-guide-zotero.css"/>
+  <html:div id="tct-root" class="tct-root"></html:div>
+  <html:script src="chrome://taxonomy-constellation/content/pipeline-guide-core.js"></html:script>
+  <html:script src="chrome://taxonomy-constellation/content/pipeline-guide-zotero.js"></html:script>
   <html:script src="chrome://taxonomy-constellation/content/constellation.js"></html:script>
 </window>

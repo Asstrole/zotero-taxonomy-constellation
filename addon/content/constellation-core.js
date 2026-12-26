@@ -97,6 +97,26 @@
       badge: "B",
       label: "Swanson A-B-C Bridge",
     },
+    "methodological-reuse": {
+      color: "#A78BFA",
+      width: 2.0,
+      alpha: 0.85,
+      uvAlpha: 1.0,
+      dash: [3, 3],
+      badge: "M",
+      label: "Methodological Reuse",
+    },
+    "manual-link": {
+      color: "#F59E0B",
+      colorTo: "#FDE047",
+      width: 3.2,
+      alpha: 0.98,
+      uvAlpha: 1.0,
+      glow: 10,
+      dash: [],
+      badge: "🔗",
+      label: "Manual Annotation Link",
+    },
   };
 
   const ACADEMIC_STOPWORDS = new Set([
@@ -423,7 +443,7 @@
 
   function parseYamlFrontmatter(md) {
     const src = String(md || "").replace(/\r\n?/g, "\n");
-    const m = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(src);
+    const m = /^\uFEFF?---\n([\s\S]*?)\n---[ \t]*(?:\n|$)/.exec(src);
     if (!m) return { fm: {}, bodyStart: 0, raw: "" };
     const lines = m[1].split("\n");
     const fm = {};
@@ -630,7 +650,7 @@
     };
 
     // 1. YAML frontmatter
-    const fm = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(src);
+    const fm = /^\uFEFF?---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(src);
     if (fm) add(0, fm[0].length);
 
     // 2. Embedded summary, methodology pack, and palette detail blocks
@@ -769,13 +789,40 @@
     const zotParentKey = String(fm.zotero_key || fm["zotero-key"] || fm.zoteroKey || meta.zoteroParentKey || "")
       .trim()
       .toUpperCase();
-    const zotGroupId = String(fm.zotero_group_id || meta.zoteroGroupId || "").trim();
+    const zotLibRaw = String(fm["zotero-library"] || fm.zotero_library || "").trim();
+    const zotLibGroupM = /^groups\/(\d+)$/i.exec(zotLibRaw);
+    const zotGroupId = String(
+      fm.zotero_group_id || fm["zotero-group-id"] || (zotLibGroupM ? zotLibGroupM[1] : "") || meta.zoteroGroupId || ""
+    ).trim();
     const libPath = zotGroupId ? `groups/${zotGroupId}` : "library";
 
     const initialPdfKeys = [];
     if (fm.pdf_key) initialPdfKeys.push(String(fm.pdf_key).toUpperCase());
-    // Capture ZotFlow & Zotero PDF attachment keys declared in the note (e.g. ## Attachments)
+    // Capture ZotFlow & Zotero PDF attachment keys declared in TNT_META or ## Attachments ONLY
+    // (never scrape body cross-PDF comparison links so foreign papers' PDF keys don't pollute this source)
     {
+      const metaZones = [];
+      const tntMetaM = /<!--\s*TNT_META_START\s*-->([\s\S]*?)<!--\s*TNT_META_END\s*-->/i.exec(src);
+      if (tntMetaM) metaZones.push(tntMetaM[1]);
+      const tntInlineJsonM = /<!--\s*TNT_META\s+(\{[\s\S]*?\})\s*-->/i.exec(src);
+      if (tntInlineJsonM) {
+        try {
+          const parsedMeta = JSON.parse(tntInlineJsonM[1]);
+          if (parsedMeta && Array.isArray(parsedMeta.pdfKeys)) {
+            for (const pk of parsedMeta.pdfKeys) {
+              const k = String(pk || "").trim().toUpperCase();
+              if (/^[A-Z0-9]{8}$/.test(k) && !initialPdfKeys.includes(k)) initialPdfKeys.push(k);
+            }
+          }
+        } catch (_) {}
+        metaZones.push(tntInlineJsonM[1]);
+      }
+      const attSecM = /^##\s+Attachments\b([\s\S]*?)(?=^##\s+|\Z)/im.exec(src);
+      if (attSecM) metaZones.push(attSecM[1]);
+      const headerSample = (metaZones.length ? metaZones.join("\n") : src.slice(0, Math.min(src.length, 1400))).replace(
+        /\[Link:\s*[^\]]+\]\(zotero:\/\/[^)]+\)/gi,
+        ""
+      );
       const zfPdfAttRe = /\[[^\]]*\.pdf[^\]]*\]\(obsidian:\/\/zotflow\?(?:[^)]*&)?type=open-attachment[^)]*&key=([A-Za-z0-9]{8})/gi;
       let am;
       while ((am = zfPdfAttRe.exec(src)) !== null) {
@@ -783,7 +830,7 @@
         if (!initialPdfKeys.includes(k)) initialPdfKeys.push(k);
       }
       const zotPdfRe = /zotero:\/\/open-pdf\/(?:library|groups\/\d+)\/items\/([A-Za-z0-9]{8})/gi;
-      while ((am = zotPdfRe.exec(src)) !== null) {
+      while ((am = zotPdfRe.exec(headerSample)) !== null) {
         const k = am[1].toUpperCase();
         if (!initialPdfKeys.includes(k)) initialPdfKeys.push(k);
       }
@@ -843,6 +890,7 @@
       slotObj,
       secondarySlotObj = null,
       verbatimQuote,
+      gloss = "",
       anchorSubphrase = "",
       emphasis = "base",
       origin,
@@ -917,6 +965,7 @@
         slotName: String(sl.name || `Slot ${sl.num}`),
         slotRole: String(sl.label || ""),
         verbatimQuote: cleanQuote,
+        gloss: String(gloss || "").trim(),
         normQuoteKey,
         anchorSubphrase: String(anchorSubphrase || "").trim(),
         emphasis: emphasis === "anchor" ? "anchor" : "base",
@@ -1025,19 +1074,26 @@
           }
           if (/^-\s+/.test(body)) {
             const rawBullet = body.replace(/^-\s+/, "").trim();
-            if (/^\*\[AI\]/i.test(rawBullet) || /^\*Note:\*/i.test(rawBullet)) {
+            if (
+              /^\*\[AI\]/i.test(rawBullet) ||
+              /^\*Note:\*/i.test(rawBullet) ||
+              /^\*?\[Gloss[:\]]/i.test(rawBullet) ||
+              /^<span\b[^>]*tnt-subcode-chip/i.test(rawBullet)
+            ) {
               j++;
               continue;
             }
             const loc = extractInlineLocators(rawBullet);
             const cleanedQuote = rawBullet
+              .replace(/<span\b[^>]*tnt-subcode-chip[^>]*>[\s\S]*?<\/span>/gi, "")
+              .replace(/\s*\[Link:\s*[^\]]+\]\(zotero:\/\/[^)]+\)/gi, "")
               .replace(/\s*[\u2014\-–]\s*\[p\.\s*[^\]]+\]\([^)]+\)\s*$/i, "")
               .replace(/\s*\(\[p\.\s*[^\]]+\]\([^)]+\)\)\s*$/i, "")
               .replace(/\s*\(\[\[[^\]]+\]\]\)\s*$/i, "")
               .replace(/\s*[\u2014\-–]\s*\[\[[^\]]+\]\]\s*$/i, "")
               .replace(/\s*\*\((?:highlight|underline|note)\)\*\s*$/i, "")
               .replace(/\s*\((?:p\.\s*[0-9ivxlcdm]+)\)\s*$/i, "")
-              .replace(/^["\u201C]|["\u201D]$/g, "")
+              .replace(/^["\u201C]+|["\u201D]+$/g, "")
               .trim();
 
             if (inTakeaways) {
@@ -1052,6 +1108,7 @@
             } else if (cleanedQuote) {
               let aiRationale = "";
               let userComment = "";
+              let glossText = "";
               let isAiFirstPass = false;
               const quoteStartLine = j + 1;
               let endLine = j + 1;
@@ -1059,9 +1116,12 @@
                 const sub = lines[j + 1].replace(/^>\s+-\s+/, "").trim();
                 const aiSub = /^\*\[AI\]\s*([\s\S]*?)\*$/.exec(sub);
                 const noteSub = /^\*Note:\*\s*([\s\S]*)$/.exec(sub) || /^\*Note:\s*([\s\S]*?)\*$/.exec(sub);
+                const glossSub = /^\*?\[Gloss(?::\s*([^\]]+)|\])\s*([\s\S]*?)$/.exec(sub);
                 if (aiSub) {
                   aiRationale = aiSub[1].trim();
                   isAiFirstPass = true;
+                } else if (glossSub) {
+                  glossText = String(glossSub[1] || glossSub[2] || "").replace(/\*+$/, "").trim();
                 } else if (noteSub) {
                   userComment = noteSub[1].replace(/\*$/, "").trim();
                 }
@@ -1071,6 +1131,8 @@
               pushAtom({
                 slotObj,
                 verbatimQuote: cleanedQuote,
+                gloss: glossText,
+                rawLinksText: rawBullet,
                 origin: "obsidian-tnt-callout",
                 isAiFirstPass,
                 aiRationale,
@@ -1261,7 +1323,36 @@
         }
       }
 
-      const plainText = stripTags(innerHtml);
+      let plainText = stripTags(innerHtml);
+      // Native Zotero Desk `<span class="tzs-dot" style="color: #HEX;">●</span> **Slot** “Quote” ([p. 362](zotero://...))` bullet harvester
+      if (plainText === "●" && /\btzs-dot\b/i.test(rawAttrs || "")) {
+        const lineRest = src.slice(end).split("\n")[0] || "";
+        const qMatch = /(?:\*\*[^*]+\*\*\s*)?["\u201C]([\s\S]+?)["\u201D]\s*(\(\[pp?\.\s*[^\]]+\]\(zotero:\/\/[^)]+\)\)[\s\S]*)?$/.exec(lineRest.trim());
+        if (qMatch && qMatch[1] && qMatch[1].trim().length >= 8) {
+          const zdQuote = qMatch[1].trim();
+          const zdTail = qMatch[2] || lineRest;
+          const zdLoc = extractInlineLocators(zdTail);
+          const aiM = /\*\[AI\]\s*([\s\S]*?)\*/.exec(zdTail);
+          const cmtM = !aiM ? /[\u2014\u2013\-]\s*\*([^*]+)\*/.exec(zdTail) : null;
+          consumedInlineSpans.push([start, end]);
+          pushAtom({
+            slotObj: slotObj || { num: "custom", hex: colorHex || "#64748B", name: colorHex || "Custom", label: "" },
+            verbatimQuote: zdQuote,
+            origin: "obsidian-zotero-desk",
+            isAiFirstPass: Boolean(aiM),
+            aiRationale: aiM ? aiM[1].trim() : "",
+            userComment: cmtM ? cmtM[1].trim() : "",
+            pageLabel: zdLoc.pageLabel || "",
+            zoteroAttachmentKey: zdLoc.zoteroAttachmentKey || "",
+            zoteroAnnotationKey: zdLoc.zoteroAnnotationKey || "",
+            zoteroPdfUri: zdLoc.zoteroPdfUri || "",
+            lineStart: ln,
+            lineEnd: ln,
+            existingBlockId,
+          });
+        }
+        return;
+      }
       if (!plainText || plainText === "●" || (kind === "text" && plainText.length < 4)) return;
 
       const trailing = src.slice(end, Math.min(src.length, end + 280)).split("\n")[0];
@@ -1959,6 +2050,7 @@
           originsMerged: ["zotero-pdf-annotation"],
           aiRationale,
           userComment,
+          comment: rawComment,
           attributionClass: "author-primary-claim",
           qualifyingAtomIds: [],
           pageLabel,
@@ -2286,7 +2378,13 @@
         const aJac = setJaccard(authorSets[i], authorSets[j]);
         const yrOk = sA.year == null || sB.year == null || Math.abs(sA.year - sB.year) <= 3;
         const qJac = setJaccard(quoteSets[i], quoteSets[j]);
-        const isLineage = (tJac >= 0.78 && aJac >= 0.5 && yrOk) || (quoteSets[i].size >= 2 && quoteSets[j].size >= 2 && qJac >= 0.30);
+        const isLineage =
+          (tJac >= 0.78 && aJac >= 0.5 && yrOk) ||
+          (quoteSets[i].size >= 2 &&
+            quoteSets[j].size >= 2 &&
+            qJac >= 0.30 &&
+            yrOk &&
+            (authorSets[i].size === 0 || authorSets[j].size === 0 || aJac > 0));
         if (isLineage) {
           union(i, j);
           mergedPairs.push({ sourceA: sA.sourceId, sourceB: sB.sourceId, titleJaccard: tJac, quoteJaccard: qJac });
@@ -2346,6 +2444,7 @@
   const CHANNEL_PRIORITY = {
     "zotero-pdf-annotation": 1,
     "obsidian-inline-span": 2,
+    "obsidian-zotero-desk": 3,
     "zotero-child-note-inline": 3,
     "obsidian-tnt-callout": 4,
     "zotero-summary-note": 5,
@@ -2461,6 +2560,7 @@
         target.originsMerged = [...originsSet].sort();
 
         if (!target.aiRationale && cand.aiRationale) target.aiRationale = cand.aiRationale;
+        if (!target.gloss && cand.gloss) target.gloss = cand.gloss;
         if (cand.userComment && !target.userComment.includes(cand.userComment)) {
           target.userComment = target.userComment ? `${target.userComment} | ${cand.userComment}` : cand.userComment;
         }
@@ -2881,15 +2981,17 @@
 
     // Populate source slotCounts, totalAtoms, and Guard 1a Methodological Profiles
     const atomsBySource = new Map();
+    const sourceById = new Map();
     for (const s of collapsed.sources) {
       atomsBySource.set(s.sourceId, []);
+      sourceById.set(s.sourceId, s);
       s.slotCounts = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "6": 0, "7": 0, "8": 0, "9": 0 };
       s.totalAtoms = 0;
     }
     for (const a of mergedAtoms) {
       const list = atomsBySource.get(a.sourceId);
       if (list) list.push(a);
-      const src = collapsed.sources.find((s) => s.sourceId === a.sourceId);
+      const src = sourceById.get(a.sourceId);
       if (src) {
         if (/^[1-9]$/.test(String(a.slotNum))) src.slotCounts[String(a.slotNum)]++;
         src.totalAtoms++;
@@ -2977,13 +3079,13 @@
   }
 
   // Deterministic polarity lexicon for friction & drift detection
-  const POSITIVE_POLARITY_RE = /\b(?:improv|increas|enhanc|lift|boost|strengthen|restor|mitigat|prevent|eliminat|slash|cut|reduc(?:ed|es|ing)\s+(?:bias|error|erroneous|overreliance|over-reliance|aversion|risk|hazard)|accurat|calibrat|benefi|effectiv|protect|foster|promot|support|confirm|validat|succeed|higher\s+accuracy|rais(?:ed|es|ing)\s+accurate)/i;
-  const NEGATIVE_POLARITY_RE = /\b(?:degrad|harm|fail|erod|collaps|exacerbat|amplif|inflat|induc(?:ed|es|ing)\s+(?:bias|overreliance|over-reliance|deference|error)|erroneous|wrong|mislead|bias|overreliance|over-reliance|aversion|hazard|trap|blind\s+deference|rubber-?stamp|worsen|undermin|threaten|contradict|flaw|vulnerab|uncalibrat|more\s+frequently\s+.*erroneous)/i;
+  const POSITIVE_POLARITY_RE = /\b(?:improv|increas|enhanc|lift|boost|strengthen|restor|mitigat|prevent|eliminat|slash|cut|reduc(?:ed|es|ing)\s+(?:bias|error|erroneous|overreliance|over-reliance|aversion|risk|hazard)|accurat|calibrat|benefi|effectiv|protect|foster|promot|support|confirm|validat|succeed|higher\s+accuracy|rais(?:ed|es|ing)\s+accurate)/gi;
+  const NEGATIVE_POLARITY_RE = /\b(?:degrad|harm|fail|erod|collaps|exacerbat|amplif|inflat|induc(?:ed|es|ing)\s+(?:bias|overreliance|over-reliance|deference|error)|erroneous|wrong|mislead|bias|overreliance|over-reliance|aversion|hazard|trap|blind\s+deference|rubber-?stamp|worsen|undermin|threaten|contradict|flaw|vulnerab|uncalibrat|more\s+frequently\s+.*erroneous)/gi;
 
   function scoreAtomPolarity(text) {
     const s = String(text || "");
-    const posMatches = s.match(new RegExp(POSITIVE_POLARITY_RE.source, "gi")) || [];
-    const negMatches = s.match(new RegExp(NEGATIVE_POLARITY_RE.source, "gi")) || [];
+    const posMatches = s.match(POSITIVE_POLARITY_RE) || [];
+    const negMatches = s.match(NEGATIVE_POLARITY_RE) || [];
     // Account for "reduced automation bias" -> positive intervention, not negative outcome
     const netPos = posMatches.length;
     const netNeg = negMatches.length;
@@ -3650,10 +3752,14 @@
 
     paperEdges.sort((a, b) => a.u.localeCompare(b.u) || a.v.localeCompare(b.v));
 
-    // Concept Co-Occurrence Graph G_C (top M <= 250 concepts)
+    // Concept Co-Occurrence Graph G_C (top M concepts, default 250, configurable 50..600)
+    const rawMaxConcepts = Number(opts && opts.maxConcepts);
+    const maxConcepts = Number.isFinite(rawMaxConcepts) && rawMaxConcepts > 0
+      ? Math.max(50, Math.min(600, Math.round(rawMaxConcepts)))
+      : 250;
     const topConcepts = [...conceptData.concepts.values()]
       .sort((a, b) => b.totalBm25 - a.totalBm25 || a.conceptId.localeCompare(b.conceptId))
-      .slice(0, 250);
+      .slice(0, maxConcepts);
     const topSet = new Set(topConcepts.map((c) => c.conceptId));
     const conceptNodes = topConcepts.map((c) => c.conceptId).sort();
 
@@ -4061,69 +4167,183 @@
     const edges = Array.isArray(graph && graph.edges) ? graph.edges : [];
     const n = nodes.length;
     const cb = {};
-    for (const id of nodes) cb[id] = 0;
+    for (let i = 0; i < n; i++) cb[nodes[i]] = 0;
     if (n <= 2) return cb;
 
-    const adj = new Map(nodes.map((id) => [id, []]));
-    for (const e of edges) {
-      if (!adj.has(e.u) || !adj.has(e.v) || e.weight <= 0) continue;
-      const len = 1 / Math.max(0.01, e.weight);
-      adj.get(e.u).push({ to: e.v, len });
-      adj.get(e.v).push({ to: e.u, len });
+    const idToIdx = new Map();
+    for (let i = 0; i < n; i++) idToIdx.set(nodes[i], i);
+
+    // Deduplicate undirected parallel edges and ignore self-loops (u === v)
+    const pairWeights = new Map();
+    for (let i = 0; i < edges.length; i++) {
+      const e = edges[i];
+      if (!e || !(e.weight > 0)) continue;
+      const u = idToIdx.get(e.u);
+      const v = idToIdx.get(e.v);
+      if (u === undefined || v === undefined || u === v) continue;
+      const a = u < v ? u : v;
+      const b = u < v ? v : u;
+      const key = a * n + b;
+      pairWeights.set(key, (pairWeights.get(key) || 0) + Number(e.weight));
     }
-    for (const list of adj.values()) list.sort((a, b) => a.to.localeCompare(b.to));
+
+    const adjPairs = Array.from({ length: n }, () => []);
+    for (const [key, w] of pairWeights.entries()) {
+      const a = Math.floor(key / n);
+      const b = key - a * n;
+      const len = 1 / Math.max(0.01, w);
+      adjPairs[a].push({ to: b, len });
+      adjPairs[b].push({ to: a, len });
+    }
+    const adjTo = new Array(n);
+    const adjLen = new Array(n);
+    for (let i = 0; i < n; i++) {
+      adjPairs[i].sort((x, y) => x.to - y.to);
+      const deg = adjPairs[i].length;
+      const toArr = new Int32Array(deg);
+      const lenArr = new Float64Array(deg);
+      for (let j = 0; j < deg; j++) {
+        toArr[j] = adjPairs[i][j].to;
+        lenArr[j] = adjPairs[i][j].len;
+      }
+      adjTo[i] = toArr;
+      adjLen[i] = lenArr;
+    }
+
+    // Deterministic k-pivot Brandes sampling for large graphs (n > 400) keeps runtime well under 250ms at n = 5,000
+    const MAX_EXACT_NODES = 400;
+    const PIVOT_COUNT = 256;
+    const pivots = [];
+    if (n <= MAX_EXACT_NODES) {
+      for (let s = 0; s < n; s++) pivots.push(s);
+    } else {
+      const used = new Uint8Array(n);
+      for (let k = 0; k < PIVOT_COUNT; k++) {
+        const idx = Math.floor((k * n) / PIVOT_COUNT);
+        if (!used[idx]) {
+          used[idx] = 1;
+          pivots.push(idx);
+        }
+      }
+    }
 
     const EPS = 1e-9;
+    const cbArr = new Float64Array(n);
+    const dist = new Float64Array(n);
+    const sigma = new Float64Array(n);
+    const delta = new Float64Array(n);
+    const stack = new Int32Array(n);
+    const pred = Array.from({ length: n }, () => []);
 
-    for (const s of nodes) {
-      const stack = [];
-      const pred = new Map(nodes.map((id) => [id, []]));
-      const sigma = new Map(nodes.map((id) => [id, 0]));
-      const dist = new Map(nodes.map((id) => [id, Infinity]));
-      sigma.set(s, 1);
-      dist.set(s, 0);
+    // Compact integer min-heap backed by typed arrays
+    let heapCap = Math.max(64, n * 2);
+    let heapId = new Int32Array(heapCap);
+    let heapDist = new Float64Array(heapCap);
+    let heapSize = 0;
+    const heapPush = (id, d) => {
+      if (heapSize >= heapCap) {
+        heapCap *= 2;
+        const ni = new Int32Array(heapCap);
+        ni.set(heapId);
+        heapId = ni;
+        const nd = new Float64Array(heapCap);
+        nd.set(heapDist);
+        heapDist = nd;
+      }
+      let i = heapSize++;
+      heapId[i] = id;
+      heapDist[i] = d;
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (heapDist[p] <= heapDist[i]) break;
+        const ti = heapId[p]; heapId[p] = heapId[i]; heapId[i] = ti;
+        const td = heapDist[p]; heapDist[p] = heapDist[i]; heapDist[i] = td;
+        i = p;
+      }
+    };
+    const heapPopId = () => {
+      const topId = heapId[0];
+      const last = --heapSize;
+      if (last > 0) {
+        heapId[0] = heapId[last];
+        heapDist[0] = heapDist[last];
+        let i = 0;
+        while (true) {
+          const l = (i << 1) + 1;
+          const r = l + 1;
+          let best = i;
+          if (l < heapSize && heapDist[l] < heapDist[best]) best = l;
+          if (r < heapSize && heapDist[r] < heapDist[best]) best = r;
+          if (best === i) break;
+          const ti = heapId[i]; heapId[i] = heapId[best]; heapId[best] = ti;
+          const td = heapDist[i]; heapDist[i] = heapDist[best]; heapDist[best] = td;
+          i = best;
+        }
+      }
+      return topId;
+    };
 
-      const pq = new BinaryMinHeap();
-      pq.push({ id: s, dist: 0 });
+    for (let pi = 0; pi < pivots.length; pi++) {
+      const s = pivots[pi];
+      dist.fill(Infinity);
+      sigma.fill(0);
+      delta.fill(0);
+      for (let i = 0; i < n; i++) pred[i].length = 0;
+      let stackTop = 0;
+      heapSize = 0;
 
-      while (pq.size > 0) {
-        const cur = pq.pop();
-        if (cur.dist > dist.get(cur.id) + EPS) continue;
-        stack.push(cur.id);
-        for (const { to: w, len } of adj.get(cur.id)) {
-          const alt = cur.dist + len;
-          const dw = dist.get(w);
+      sigma[s] = 1;
+      dist[s] = 0;
+      heapPush(s, 0);
+
+      while (heapSize > 0) {
+        const curDist = heapDist[0];
+        const u = heapPopId();
+        if (curDist > dist[u] + EPS) continue;
+        stack[stackTop++] = u;
+        const neighbors = adjTo[u];
+        const lengths = adjLen[u];
+        const su = sigma[u];
+        for (let j = 0; j < neighbors.length; j++) {
+          const w = neighbors[j];
+          const alt = curDist + lengths[j];
+          const dw = dist[w];
           if (alt < dw - EPS) {
-            dist.set(w, alt);
-            sigma.set(w, sigma.get(cur.id));
-            pred.set(w, [cur.id]);
-            pq.push({ id: w, dist: alt });
+            dist[w] = alt;
+            sigma[w] = su;
+            pred[w].length = 0;
+            pred[w].push(u);
+            heapPush(w, alt);
           } else if (Math.abs(alt - dw) <= EPS) {
-            sigma.set(w, sigma.get(w) + sigma.get(cur.id));
-            if (!pred.get(w).includes(cur.id)) pred.get(w).push(cur.id);
+            sigma[w] += su;
+            const pw = pred[w];
+            if (pw.indexOf(u) === -1) pw.push(u);
           }
         }
       }
 
-      const delta = new Map(nodes.map((id) => [id, 0]));
-      while (stack.length) {
-        const w = stack.pop();
-        const sw = sigma.get(w);
+      while (stackTop > 0) {
+        const w = stack[--stackTop];
+        const sw = sigma[w];
         if (sw > 0) {
-          for (const v of pred.get(w)) {
-            delta.set(v, delta.get(v) + (sigma.get(v) / sw) * (1 + delta.get(w)));
+          const coeff = (1 + delta[w]) / sw;
+          const pw = pred[w];
+          for (let j = 0; j < pw.length; j++) {
+            const v = pw[j];
+            delta[v] += sigma[v] * coeff;
           }
         }
         if (w !== s) {
-          cb[w] += delta.get(w);
+          cbArr[w] += delta[w];
         }
       }
     }
 
-    // Undirected graph normalization: each shortest path counted twice (s->t and t->s), divide by (n-1)*(n-2)
+    // Undirected graph normalization: divide by (n-1)*(n-2), scaled by n / pivots.length when sampled
+    const scale = n / pivots.length;
     const norm = (n - 1) * (n - 2);
-    for (const id of nodes) {
-      cb[id] = Math.round((cb[id] / norm) * 10000) / 10000;
+    for (let i = 0; i < n; i++) {
+      cb[nodes[i]] = Math.round(((cbArr[i] * scale) / norm) * 10000) / 10000;
     }
     return cb;
   }
@@ -4164,17 +4384,41 @@
       pivotActivation.set(s.sourceId, pm);
     }
 
-    // Cluster activation a(c, C) = max_{u in C} b_hat(c, u)
+    // Cluster activation a(c, C) = max_{u in C} b_hat(c, u) + precomputed pivot cluster coverage & pivot->sources index O(N*P)
     const clusterActivation = new Map(); // clusterId -> Map<conceptId, number>
+    const clusterPivotCov = new Map(); // clusterId -> Map<conceptId, ratio>
+    const clusterPivotSources = new Map(); // clusterId -> Map<conceptId, Array<{ sid, bVal }>>
     for (const comm of communities) {
       const cm = new Map();
+      const covCounts = new Map();
+      const pivSrcMap = new Map();
+      const memberLen = Math.max(1, comm.memberSourceIds.length);
       for (const sid of comm.memberSourceIds) {
         const nm = normActivation.get(sid) || new Map();
         for (const [cid, val] of nm.entries()) {
           if (val > (cm.get(cid) || 0)) cm.set(cid, val);
         }
+        const pm = pivotActivation.get(sid) || nm;
+        for (const [cid, val] of pm.entries()) {
+          if (val >= 0.2) covCounts.set(cid, (covCounts.get(cid) || 0) + 1);
+          if (val >= 0.28) {
+            let list = pivSrcMap.get(cid);
+            if (!list) {
+              list = [];
+              pivSrcMap.set(cid, list);
+            }
+            list.push({ sid, bVal: val });
+          }
+        }
+      }
+      const covRatios = new Map();
+      for (const [cid, cnt] of covCounts.entries()) covRatios.set(cid, cnt / memberLen);
+      for (const list of pivSrcMap.values()) {
+        list.sort((x, y) => y.bVal - x.bVal || x.sid.localeCompare(y.sid));
       }
       clusterActivation.set(comm.clusterId, cm);
+      clusterPivotCov.set(comm.clusterId, covRatios);
+      clusterPivotSources.set(comm.clusterId, pivSrcMap);
     }
 
     // Check which concepts exist in each source for strict novelty invariant
@@ -4187,12 +4431,21 @@
       }
     }
 
+    const pairCooccurMemo = new Map();
     const pairAppearsTogetherInAnySource = (cA, cC) => {
+      const mk = cA < cC ? `${cA}\u0000${cC}` : `${cC}\u0000${cA}`;
+      if (pairCooccurMemo.has(mk)) return pairCooccurMemo.get(mk);
       const sA = sourcesWithConcept.get(cA);
       const sC = sourcesWithConcept.get(cC);
-      if (!sA || !sC) return false;
-      for (const id of sA) if (sC.has(id)) return true;
-      return false;
+      let hit = false;
+      if (sA && sC) {
+        const [smaller, larger] = sA.size <= sC.size ? [sA, sC] : [sC, sA];
+        for (const id of smaller) {
+          if (larger.has(id)) { hit = true; break; }
+        }
+      }
+      pairCooccurMemo.set(mk, hit);
+      return hit;
     };
 
     // Pre-index grounding atoms by (sourceId, conceptId) and fallback top atom per source
@@ -4334,118 +4587,196 @@
           });
         }
 
-        // Swanson A-B-C Triad Scoring across non-citing paper pairs (u in Cp, v in Cq)
-        for (const uId of cp.memberSourceIds) {
-          for (const vId of cq.memberSourceIds) {
-            if (citationPairs.has(`${uId}|${vId}`)) continue;
-            const sU = srcById.get(uId);
-            const sV = srcById.get(vId);
-            if (!sU || !sV || sU.canonicalWorkId === sV.canonicalWorkId) continue;
+        // Pivot-first Swanson A-B-C Triad Scoring: cluster pair -> top shared pivots B -> top-M representative papers
+        if (rhoCite > 0.15) continue;
 
-            const actU = normActivation.get(uId) || new Map();
-            const actV = normActivation.get(vId) || new Map();
-            const pivU = pivotActivation.get(uId) || actU;
-            const pivV = pivotActivation.get(vId) || actV;
+        const distA = new Set();
+        for (const [cA, vP] of actP.entries()) {
+          if (vP >= 0.40 && (actQ.get(cA) || 0) <= 0.12) distA.add(cA);
+        }
+        if (!distA.size) continue;
+        const distC = new Set();
+        for (const [cC, vQ] of actQ.entries()) {
+          if (vQ >= 0.40 && (actP.get(cC) || 0) <= 0.12) distC.add(cC);
+        }
+        if (!distC.size) continue;
 
-            // Candidate Pivots B active in both u and v (>= 0.28), deterministically capped to top 24
-            const pivots = [];
-            for (const [b, bU] of pivU.entries()) {
-              const bV = pivV.get(b) || 0;
-              if (bU >= 0.28 && bV >= 0.28) {
-                const cm = conceptData.concepts.get(b);
-                const phraseBonus = cm && cm.words >= 2 ? 1.25 : 1.0;
-                const clusterCovP = cp.memberSourceIds.filter((sid) => (pivotActivation.get(sid)?.get(b) || 0) >= 0.2).length / cp.memberSourceIds.length;
-                const clusterCovQ = cq.memberSourceIds.filter((sid) => (pivotActivation.get(sid)?.get(b) || 0) >= 0.2).length / cq.memberSourceIds.length;
-                const pivotBoost = phraseBonus * (1 + 0.45 * Math.sqrt(clusterCovP * clusterCovQ));
-                const cbB = (conceptBetweenness && conceptBetweenness[b]) || 0;
-                pivots.push({ b, bU, bV, pivotBoost, cbB, rank: Math.sqrt(bU * bV) * pivotBoost * (1 + 0.5 * cbB) });
-              }
+        const pivSrcP = clusterPivotSources.get(cp.clusterId) || new Map();
+        const pivSrcQ = clusterPivotSources.get(cq.clusterId) || new Map();
+        const covMapP = clusterPivotCov.get(cp.clusterId);
+        const covMapQ = clusterPivotCov.get(cq.clusterId);
+        const sharedPivots = [];
+        const [iterMap, otherMap, swapped] = pivSrcP.size <= pivSrcQ.size ? [pivSrcP, pivSrcQ, false] : [pivSrcQ, pivSrcP, true];
+        for (const [b, arr1] of iterMap.entries()) {
+          const arr2 = otherMap.get(b);
+          if (!arr1 || !arr1.length || !arr2 || !arr2.length) continue;
+          const srcListP = swapped ? arr2 : arr1;
+          const srcListQ = swapped ? arr1 : arr2;
+          const maxBU = srcListP[0].bVal;
+          const maxBV = srcListQ[0].bVal;
+          const cm = conceptData.concepts.get(b);
+          const phraseBonus = cm && cm.words >= 2 ? 1.25 : 1.0;
+          const clusterCovP = (covMapP && covMapP.get(b)) || 0;
+          const clusterCovQ = (covMapQ && covMapQ.get(b)) || 0;
+          const pivotBoost = phraseBonus * (1 + 0.45 * Math.sqrt(clusterCovP * clusterCovQ));
+          const cbB = (conceptBetweenness && conceptBetweenness[b]) || 0;
+          const rank = Math.sqrt(maxBU * maxBV) * pivotBoost * (1 + 0.5 * cbB);
+          sharedPivots.push({ b, srcListP, srcListQ, pivotBoost, cbB, rank });
+        }
+        if (!sharedPivots.length) continue;
+        sharedPivots.sort((x, y) => y.rank - x.rank || x.b.localeCompare(y.b));
+        const topPivots = sharedPivots.slice(0, 12);
+
+        const topACache = new Map();
+        const getTopA = (uId) => {
+          let res = topACache.get(uId);
+          if (res !== undefined) return res;
+          const actU = normActivation.get(uId) || new Map();
+          const arr = [];
+          for (const cA of distA) {
+            const aU = actU.get(cA) || 0;
+            if (aU >= 0.25) arr.push({ cA, aU });
+          }
+          arr.sort((x, y) => y.aU - x.aU || x.cA.localeCompare(y.cA));
+          res = arr.slice(0, 10);
+          topACache.set(uId, res);
+          return res;
+        };
+
+        const topCCache = new Map();
+        const getTopC = (vId) => {
+          let res = topCCache.get(vId);
+          if (res !== undefined) return res;
+          const actV = normActivation.get(vId) || new Map();
+          const arr = [];
+          for (const cC of distC) {
+            const cV = actV.get(cC) || 0;
+            if (cV >= 0.25) arr.push({ cC, cV });
+          }
+          arr.sort((x, y) => y.cV - x.cV || x.cC.localeCompare(y.cC));
+          res = arr.slice(0, 10);
+          topCCache.set(vId, res);
+          return res;
+        };
+
+        const disp = (cid) => (conceptData.concepts.get(cid) ? conceptData.concepts.get(cid).displayLabel : cid);
+        const MAX_REP_PAPERS = 8;
+        const bestTriadByPair = new Map();
+
+        for (let pi = 0; pi < topPivots.length; pi++) {
+          const p = topPivots[pi];
+          const repU = [];
+          for (let ui = 0; ui < p.srcListP.length && repU.length < MAX_REP_PAPERS; ui++) {
+            const uEntry = p.srcListP[ui];
+            const sU = srcById.get(uEntry.sid);
+            if (!sU) continue;
+            const topA = getTopA(uEntry.sid);
+            if (!topA.length) continue;
+            const validA = [];
+            for (let ai = 0; ai < topA.length; ai++) {
+              const aItem = topA[ai];
+              if (aItem.cA === p.b || shareWord(aItem.cA, p.b)) continue;
+              const atomA = findBestGroundingAtom(uEntry.sid, aItem.cA, p.b);
+              if (atomA) validA.push({ aItem, atomA });
             }
-            if (!pivots.length) continue;
-            pivots.sort((x, y) => y.rank - x.rank || x.b.localeCompare(y.b));
-            const topPivots = pivots.slice(0, 24);
+            if (validA.length) repU.push({ sid: uEntry.sid, bU: uEntry.bVal, canonicalWorkId: sU.canonicalWorkId, validA });
+          }
+          if (!repU.length) continue;
 
-            // Distinctive constructs A in Cp and C in Cq (deterministically capped to top 24 each)
-            const candA = [];
-            for (const [cA, aU] of actU.entries()) {
-              if ((actP.get(cA) || 0) >= 0.40 && (actQ.get(cA) || 0) <= 0.12 && aU >= 0.25) {
-                candA.push({ cA, aU });
-              }
+          const repV = [];
+          for (let vi = 0; vi < p.srcListQ.length && repV.length < MAX_REP_PAPERS; vi++) {
+            const vEntry = p.srcListQ[vi];
+            const sV = srcById.get(vEntry.sid);
+            if (!sV) continue;
+            const topC = getTopC(vEntry.sid);
+            if (!topC.length) continue;
+            const validC = [];
+            for (let ci = 0; ci < topC.length; ci++) {
+              const cItem = topC[ci];
+              if (cItem.cC === p.b || shareWord(cItem.cC, p.b)) continue;
+              const atomC = findBestGroundingAtom(vEntry.sid, cItem.cC, p.b);
+              if (atomC) validC.push({ cItem, atomC });
             }
-            const candC = [];
-            for (const [cC, cV] of actV.entries()) {
-              if ((actQ.get(cC) || 0) >= 0.40 && (actP.get(cC) || 0) <= 0.12 && cV >= 0.25) {
-                candC.push({ cC, cV });
-              }
-            }
-            if (!candA.length || !candC.length) continue;
-            candA.sort((x, y) => y.aU - x.aU || x.cA.localeCompare(y.cA));
-            candC.sort((x, y) => y.cV - x.cV || x.cC.localeCompare(y.cC));
-            const topA = candA.slice(0, 24);
-            const topC = candC.slice(0, 24);
+            if (validC.length) repV.push({ sid: vEntry.sid, bV: vEntry.bVal, canonicalWorkId: sV.canonicalWorkId, validC });
+          }
+          if (!repV.length) continue;
 
-            let bestTriad = null;
-            for (const p of topPivots) {
-              const jKey = `${p.b}|${cp.clusterId}|${cq.clusterId}`;
-              const jInfo = jingleGuard && jingleGuard.jingleWarnings && jingleGuard.jingleWarnings.get(jKey);
-              const gammaJingle = jInfo ? jInfo.gamma : 1.0;
-              const jingleWarning = Boolean(jInfo && jInfo.isPolysemous);
-              const pivFactor = gammaJingle * (1 + 0.5 * p.cbB) * (p.pivotBoost || 1.0);
+          const jKey = `${p.b}|${cp.clusterId}|${cq.clusterId}`;
+          const jInfo = jingleGuard && jingleGuard.jingleWarnings && jingleGuard.jingleWarnings.get(jKey);
+          const gammaJingle = jInfo ? jInfo.gamma : 1.0;
+          const jingleWarning = Boolean(jInfo && jInfo.isPolysemous);
+          const pivFactor = gammaJingle * (1 + 0.5 * p.cbB) * (p.pivotBoost || 1.0);
+          const pivLabel = disp(p.b);
 
-              // Hoist per-pivot grounding atom lookups outside the A x C inner product!
-              const validC = [];
-              for (const cItem of topC) {
-                if (cItem.cC === p.b || shareWord(cItem.cC, p.b)) continue;
-                const atomC = findBestGroundingAtom(vId, cItem.cC, p.b);
-                if (atomC) validC.push({ cItem, atomC });
-              }
-              if (!validC.length) continue;
+          for (let ui = 0; ui < repU.length; ui++) {
+            const uRep = repU[ui];
+            const uId = uRep.sid;
+            for (let vi = 0; vi < repV.length; vi++) {
+              const vRep = repV[vi];
+              const vId = vRep.sid;
+              if (uRep.canonicalWorkId === vRep.canonicalWorkId) continue;
+              if (citationPairs.has(`${uId}|${vId}`)) continue;
 
-              for (const aItem of topA) {
-                if (aItem.cA === p.b || shareWord(aItem.cA, p.b)) continue;
-                const atomA = findBestGroundingAtom(uId, aItem.cA, p.b);
-                if (!atomA) continue;
+              const pairKey = `${uId}|${vId}`;
+              let bestTriad = bestTriadByPair.get(pairKey) || null;
+              const bProd = uRep.bU * vRep.bV;
 
-                for (const vc of validC) {
+              for (let ai = 0; ai < uRep.validA.length; ai++) {
+                const va = uRep.validA[ai];
+                const aItem = va.aItem;
+                // Upper bound with max possible cV = validC[0].cItem.cV and max roleMultiplier = 1.25
+                const maxPossibleA = pivFactor * Math.pow(aItem.aU * bProd * vRep.validC[0].cItem.cV, 0.25) * 1.25;
+                if (maxPossibleA < 0.34) break;
+                if (bestTriad && maxPossibleA < bestTriad.score) break;
+
+                for (let ci = 0; ci < vRep.validC.length; ci++) {
+                  const vc = vRep.validC[ci];
                   const cItem = vc.cItem;
+                  const maxPossibleC = pivFactor * Math.pow(aItem.aU * bProd * cItem.cV, 0.25) * 1.25;
+                  if (maxPossibleC < 0.34) break;
+                  if (bestTriad && maxPossibleC < bestTriad.score) break;
+
                   if (cItem.cC === aItem.cA || shareWord(aItem.cA, cItem.cC)) continue;
                   // Strict Undiscovered Novelty Invariant
                   if (pairAppearsTogetherInAnySource(aItem.cA, cItem.cC)) continue;
 
-                  const psi = roleMultiplier(atomA, vc.atomC);
-                  const rawScore =
-                    pivFactor *
-                    Math.pow(aItem.aU * p.bU * p.bV * cItem.cV, 0.25) *
-                    psi;
+                  const psi = roleMultiplier(va.atomA, vc.atomC);
+                  const rawScore = pivFactor * Math.pow(aItem.aU * bProd * cItem.cV, 0.25) * psi;
                   const score = Math.round(rawScore * 10000) / 10000;
-                  if (score >= 0.34 && (!bestTriad || score > bestTriad.score)) {
-                    const disp = (cid) => (conceptData.concepts.get(cid) ? conceptData.concepts.get(cid).displayLabel : cid);
-                    bestTriad = {
-                      bridgeId: hashId("abc", `${uId}|${vId}|${aItem.cA}|${p.b}|${cItem.cC}`),
-                      clusterA: cp.clusterId,
-                      clusterC: cq.clusterId,
-                      sourceA: uId,
-                      sourceC: vId,
-                      constructA: disp(aItem.cA),
-                      pivotB: disp(p.b),
-                      constructC: disp(cItem.cC),
-                      score,
-                      atomIdA: atomA.atomId,
-                      atomIdC: vc.atomC.atomId,
-                      jingleWarning,
-                    };
+                  if (score >= 0.34) {
+                    const candidateId = hashId("abc", `${uId}|${vId}|${aItem.cA}|${p.b}|${cItem.cC}`);
+                    if (!bestTriad || score > bestTriad.score || (score === bestTriad.score && candidateId < bestTriad.bridgeId)) {
+                      bestTriad = {
+                        bridgeId: candidateId,
+                        clusterA: cp.clusterId,
+                        clusterC: cq.clusterId,
+                        sourceA: uId,
+                        sourceC: vId,
+                        constructA: disp(aItem.cA),
+                        pivotB: pivLabel,
+                        constructC: disp(cItem.cC),
+                        score,
+                        atomIdA: va.atomA.atomId,
+                        atomIdC: vc.atomC.atomId,
+                        jingleWarning,
+                      };
+                    }
                   }
                 }
               }
+              if (bestTriad) bestTriadByPair.set(pairKey, bestTriad);
             }
-            if (bestTriad) swansonBridges.push(bestTriad);
           }
         }
+
+        for (const triad of bestTriadByPair.values()) swansonBridges.push(triad);
       }
     }
 
     structuralHoles.sort((a, b) => b.holeScore - a.holeScore || a.clusterA.localeCompare(b.clusterA));
     swansonBridges.sort((a, b) => b.score - a.score || a.bridgeId.localeCompare(b.bridgeId));
+    const MAX_SWANSON_BRIDGES = 250;
+    if (swansonBridges.length > MAX_SWANSON_BRIDGES) swansonBridges.length = MAX_SWANSON_BRIDGES;
     return { structuralHoles, swansonBridges };
   }
 
@@ -4730,23 +5061,89 @@
     const frictions = [];
     const seenSourcePair = new Set();
 
-    // 1. Slot 4 vs Slot 4 opposite-polarity empirical clashes
+    // Precompute token sets once for all candidate atoms (avoids O(A^2) re-tokenization)
+    const tokenSetByAtomId = new Map();
+    const cacheTokens = (list) => {
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i];
+        if (!tokenSetByAtomId.has(a.atomId)) {
+          tokenSetByAtomId.set(a.atomId, quickTokenSet(a.verbatimQuote));
+        }
+      }
+    };
+    cacheTokens(findings);
+    cacheTokens(ethics);
+    cacheTokens(frameworks);
+
+    // Inverted conceptId -> atom indices for fast candidate filtering (with empty-vector fallback)
+    const buildConceptIndex = (list) => {
+      const byConcept = new Map();
+      const emptyVecIdxs = [];
+      for (let i = 0; i < list.length; i++) {
+        const vec = conceptData.atomVectors.get(list[i].atomId);
+        if (!vec || vec.size === 0) {
+          emptyVecIdxs.push(i);
+          continue;
+        }
+        for (const cid of vec.keys()) {
+          let arr = byConcept.get(cid);
+          if (!arr) {
+            arr = [];
+            byConcept.set(cid, arr);
+          }
+          arr.push(i);
+        }
+      }
+      return { byConcept, emptyVecIdxs };
+    };
+
+    // 1. Slot 4 vs Slot 4 opposite-polarity empirical clashes (filtered via inverted conceptId index)
+    const findingIndex = buildConceptIndex(findings);
+    const findingVisitStamp = new Int32Array(findings.length);
+    let stamp = 0;
     for (let i = 0; i < findings.length; i++) {
-      for (let j = i + 1; j < findings.length; j++) {
-        const a = findings[i];
-        const b = findings[j];
+      const a = findings[i];
+      const pA = a.polarity || 0;
+      if (pA === 0) continue;
+      const vecA = conceptData.atomVectors.get(a.atomId);
+      const tokA = tokenSetByAtomId.get(a.atomId);
+      const candIdxs = [];
+      stamp++;
+      if (vecA && vecA.size > 0) {
+        for (const cid of vecA.keys()) {
+          const posting = findingIndex.byConcept.get(cid);
+          if (!posting) continue;
+          for (let k = 0; k < posting.length; k++) {
+            const j = posting[k];
+            if (j <= i || findingVisitStamp[j] === stamp) continue;
+            findingVisitStamp[j] = stamp;
+            candIdxs.push(j);
+          }
+        }
+        for (let k = 0; k < findingIndex.emptyVecIdxs.length; k++) {
+          const j = findingIndex.emptyVecIdxs[k];
+          if (j <= i || findingVisitStamp[j] === stamp) continue;
+          findingVisitStamp[j] = stamp;
+          candIdxs.push(j);
+        }
+      } else {
+        for (let j = i + 1; j < findings.length; j++) candIdxs.push(j);
+      }
+      if (!candIdxs.length) continue;
+      candIdxs.sort((x, y) => x - y);
+
+      for (let ci = 0; ci < candIdxs.length; ci++) {
+        const b = findings[candIdxs[ci]];
         if (a.canonicalWorkId === b.canonicalWorkId) continue;
-        const pA = a.polarity || 0;
         const pB = b.polarity || 0;
         if (!(pA * pB < 0 && Math.abs(pA - pB) >= 0.55)) continue;
+        const pairKey = a.sourceId < b.sourceId ? `${a.sourceId}|${b.sourceId}|4v4` : `${b.sourceId}|${a.sourceId}|4v4`;
+        if (seenSourcePair.has(pairKey)) continue;
 
-        const sim = cosineSparse(conceptData.atomVectors.get(a.atomId), conceptData.atomVectors.get(b.atomId));
-        const tokSim = setJaccard(quickTokenSet(a.verbatimQuote), quickTokenSet(b.verbatimQuote));
+        const sim = cosineSparse(vecA, conceptData.atomVectors.get(b.atomId));
+        const tokSim = setJaccard(tokA, tokenSetByAtomId.get(b.atomId));
         const overlap = Math.max(sim, tokSim);
         if (overlap < 0.14) continue;
-
-        const pairKey = [a.sourceId, b.sourceId].sort().join("|") + "|4v4";
-        if (seenSourcePair.has(pairKey)) continue;
         seenSourcePair.add(pairKey);
 
         const sA = srcById.get(a.sourceId);
@@ -4771,19 +5168,51 @@
       }
     }
 
-    // 2. Slot 2 (Ethics/Conflict) vs Slot 4/5 cross-silo tension
+    // 2. Slot 2 (Ethics/Conflict) vs Slot 4/5 cross-silo tension (filtered via inverted conceptId index)
     const targets = [...findings, ...frameworks];
-    for (const eAtom of ethics) {
-      for (const tAtom of targets) {
+    const targetIndex = buildConceptIndex(targets);
+    const targetVisitStamp = new Int32Array(targets.length);
+    let tStamp = 0;
+    for (let ei = 0; ei < ethics.length; ei++) {
+      const eAtom = ethics[ei];
+      const vecE = conceptData.atomVectors.get(eAtom.atomId);
+      const tokE = tokenSetByAtomId.get(eAtom.atomId);
+      const candIdxs = [];
+      tStamp++;
+      if (vecE && vecE.size > 0) {
+        for (const cid of vecE.keys()) {
+          const posting = targetIndex.byConcept.get(cid);
+          if (!posting) continue;
+          for (let k = 0; k < posting.length; k++) {
+            const j = posting[k];
+            if (targetVisitStamp[j] === tStamp) continue;
+            targetVisitStamp[j] = tStamp;
+            candIdxs.push(j);
+          }
+        }
+        for (let k = 0; k < targetIndex.emptyVecIdxs.length; k++) {
+          const j = targetIndex.emptyVecIdxs[k];
+          if (targetVisitStamp[j] === tStamp) continue;
+          targetVisitStamp[j] = tStamp;
+          candIdxs.push(j);
+        }
+      } else {
+        for (let j = 0; j < targets.length; j++) candIdxs.push(j);
+      }
+      if (!candIdxs.length) continue;
+      candIdxs.sort((x, y) => x - y);
+
+      for (let ci = 0; ci < candIdxs.length; ci++) {
+        const tAtom = targets[candIdxs[ci]];
         if (eAtom.canonicalWorkId === tAtom.canonicalWorkId) continue;
-        const sim = cosineSparse(conceptData.atomVectors.get(eAtom.atomId), conceptData.atomVectors.get(tAtom.atomId));
-        const tokSim = setJaccard(quickTokenSet(eAtom.verbatimQuote), quickTokenSet(tAtom.verbatimQuote));
+        const pairKey = eAtom.sourceId < tAtom.sourceId ? `${eAtom.sourceId}|${tAtom.sourceId}|2v45` : `${tAtom.sourceId}|${eAtom.sourceId}|2v45`;
+        if (seenSourcePair.has(pairKey)) continue;
+        const sim = cosineSparse(vecE, conceptData.atomVectors.get(tAtom.atomId));
+        const tokSim = setJaccard(tokE, tokenSetByAtomId.get(tAtom.atomId));
         const overlap = Math.max(sim, tokSim);
         if (overlap < 0.12) continue;
 
         const isUncited = !citationPairs.has(`${eAtom.sourceId}|${tAtom.sourceId}`);
-        const pairKey = [eAtom.sourceId, tAtom.sourceId].sort().join("|") + "|2v45";
-        if (seenSourcePair.has(pairKey)) continue;
         seenSourcePair.add(pairKey);
 
         const sA = srcById.get(eAtom.sourceId);
@@ -5361,6 +5790,14 @@
     const discoveryEdges = [];
     const seenEdgeKey = new Set();
     const pairSimilarity = {};
+    const convPrimaryBySrc = new Map();
+    const convFirstBySrc = new Map();
+    for (const a of safeCorpus.atoms) {
+      if (!convFirstBySrc.has(a.sourceId)) convFirstBySrc.set(a.sourceId, a);
+      if (!convPrimaryBySrc.has(a.sourceId) && (a.slotNum === "4" || a.slotNum === "5") && a.attributionClass === "author-primary-claim") {
+        convPrimaryBySrc.set(a.sourceId, a);
+      }
+    }
 
     for (const e of graphs.paperGraph.edges) {
       const pk = [e.u, e.v].sort().join("|");
@@ -5381,10 +5818,8 @@
         });
       } else if (e.lexCos >= 0.24) {
         // Check if strong uncited convergence across Slot 4/5
-        const aA = safeCorpus.atoms.find((a) => a.sourceId === e.u && (a.slotNum === "4" || a.slotNum === "5") && a.attributionClass === "author-primary-claim") ||
-          safeCorpus.atoms.find((a) => a.sourceId === e.u);
-        const aB = safeCorpus.atoms.find((a) => a.sourceId === e.v && (a.slotNum === "4" || a.slotNum === "5") && a.attributionClass === "author-primary-claim") ||
-          safeCorpus.atoms.find((a) => a.sourceId === e.v);
+        const aA = convPrimaryBySrc.get(e.u) || convFirstBySrc.get(e.u);
+        const aB = convPrimaryBySrc.get(e.v) || convFirstBySrc.get(e.v);
         if (aA && aB) {
           discoveryEdges.push({
             edgeId: hashId("edg", `conv|${e.u}|${e.v}`),
@@ -5463,6 +5898,11 @@
       });
     }
 
+    const manualLinkEdges = detectManualAnnotationLinkEdges(corpus);
+    for (const ml of manualLinkEdges) {
+      discoveryEdges.push(ml);
+    }
+
     discoveryEdges.sort((a, b) => a.edgeId.localeCompare(b.edgeId));
 
     const offlineGraph = {
@@ -5481,6 +5921,7 @@
       gapMatches,
       openFrontiers,
       frictionCandidates,
+      manualLinkEdges,
       drift,
       mavericks: mavericks.mavericks,
       sourceMetrics,
@@ -7233,7 +7674,7 @@
 
   function extractGeneratedHash(markdownText) {
     const norm = String(markdownText || "").replace(/\r\n?/g, "\n");
-    const fm = /^---\n([\s\S]*?)\n---/.exec(norm);
+    const fm = /^\uFEFF?---\n([\s\S]*?)\n---[ \t]*(?:\n|$)/.exec(norm);
     if (!fm) return "";
     const m = /^tpt_generated_hash:\s*["']?([0-9a-f]{8,64})["']?\s*$/im.exec(fm[1]);
     return m ? m[1].toLowerCase() : "";
@@ -8556,7 +8997,7 @@
     ];
 
     const wrapLink = (uri, inner) =>
-      uri ? `<a href="${escapeXml(uri)}" xlink:href="${escapeXml(uri)}" target="_blank">${inner}</a>` : inner;
+      uri ? `<a href="${escapeXml(uri)}" xlink:href="${escapeXml(uri)}" target="_blank" rel="noopener noreferrer">${inner}</a>` : inner;
 
     for (const el of builder.elements) {
       const uri = resolveExternalUri(el.link, opts);
@@ -9089,7 +9530,8 @@
   }
 
   function csvEscape(val) {
-    const s = String(val == null ? "" : val).replace(/\r\n?/g, " ").replace(/\n/g, " ");
+    let s = String(val == null ? "" : val).replace(/\r\n?/g, " ").replace(/\n/g, " ");
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   }
 
@@ -9245,6 +9687,11 @@
       "  tct_audit:",
       '    displayName: "Audit"',
       "views:",
+      "  - type: taxonomy-synthesis-matrix",
+      '    name: "Synthesis Matrix (Interactive)"',
+      "    columnMode: slots",
+      "    showAuditShield: true",
+      "    compactRows: false",
       "  - type: table",
       '    name: "All Corpus Sources"',
       "    order:",
@@ -9307,27 +9754,44 @@
 
     const svgNodes = layout.nodes.map((n) => {
       const s = srcById.get(n.sourceId);
-      const tot = Math.max(1, s?.totalAtoms || 1);
+      const rawTotal = Number(s && s.totalAtoms);
+      const tot = Number.isFinite(rawTotal) && rawTotal > 0 ? rawTotal : 1;
+      const nx = Number.isFinite(Number(n.x)) ? Number(n.x) : 0;
+      const ny = Number.isFinite(Number(n.y)) ? Number(n.y) : 0;
+      const rIn = Number.isFinite(Number(n.rIn)) && Number(n.rIn) > 0 ? Number(n.rIn) : 14;
       const arcs = [];
       let ang = -Math.PI / 2;
-      const rRing = n.rIn + 5;
+      const rRing = rIn + 5;
       for (const sl of slots) {
-        const cnt = (s && s.slotCounts && s.slotCounts[sl.num]) || 0;
-        if (!cnt) continue;
-        const sweep = (cnt / tot) * Math.PI * 2;
-        const x1 = n.x + Math.cos(ang) * rRing;
-        const y1 = n.y + Math.sin(ang) * rRing;
-        const x2 = n.x + Math.cos(ang + sweep - 0.04) * rRing;
-        const y2 = n.y + Math.sin(ang + sweep - 0.04) * rRing;
-        const large = sweep > Math.PI ? 1 : 0;
+        const cnt = Number((s && s.slotCounts && s.slotCounts[sl.num]) || 0);
+        if (!Number.isFinite(cnt) || cnt <= 0) continue;
+        const sweep = Math.min(Math.PI * 2, (cnt / tot) * Math.PI * 2);
+        const gap = Math.min(0.04, sweep * 0.25);
+        const arcSweep = Math.max(0.001, sweep - gap);
+        const x1 = nx + Math.cos(ang) * rRing;
+        const y1 = ny + Math.sin(ang) * rRing;
+        const x2 = nx + Math.cos(ang + arcSweep) * rRing;
+        const y2 = ny + Math.sin(ang + arcSweep) * rRing;
+        if (!Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(x2) || !Number.isFinite(y2)) {
+          ang += sweep;
+          continue;
+        }
+        const large = arcSweep > Math.PI ? 1 : 0;
         arcs.push(`<path d="M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${rRing} ${rRing} 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="${sl.hex}" stroke-width="5"/>`);
         ang += sweep;
       }
-      const mavRing = n.isMaverick ? `<circle cx="${n.x}" cy="${n.y}" r="${n.rIn + 11}" fill="none" stroke="#A855F7" stroke-width="1.5" stroke-dasharray="3 3"/>` : "";
-      return `<g>${mavRing}<circle cx="${n.x}" cy="${n.y}" r="${n.rIn}" fill="#182032" stroke="#475569" stroke-width="1.5"/>${arcs.join("")}<text x="${n.x}" y="${n.y + 4}" text-anchor="middle" font-size="10" font-weight="700" fill="#F8FAFC">${s?.totalAtoms || 0}</text><text x="${n.x}" y="${n.y + n.rIn + 22}" text-anchor="middle" font-size="11" font-weight="600" fill="currentColor">${escapeXml(n.label)}</text></g>`;
+      const mavRing = n.isMaverick ? `<circle cx="${nx}" cy="${ny}" r="${rIn + 11}" fill="none" stroke="#A855F7" stroke-width="1.5" stroke-dasharray="3 3"/>` : "";
+      const atomBadge = Number.isFinite(rawTotal) && rawTotal >= 0 ? rawTotal : 0;
+      return `<g>${mavRing}<circle cx="${nx}" cy="${ny}" r="${rIn}" fill="#182032" stroke="#475569" stroke-width="1.5"/>${arcs.join("")}<text x="${nx}" y="${ny + 4}" text-anchor="middle" font-size="10" font-weight="700" fill="#F8FAFC">${atomBadge}</text><text x="${nx}" y="${ny + rIn + 22}" text-anchor="middle" font-size="11" font-weight="600" fill="currentColor">${escapeXml(n.label)}</text></g>`;
     });
 
     const inlineSvg = `<svg viewBox="0 0 ${layout.width} ${layout.height}" class="tct-svg-map" role="img" aria-label="Constellation Graph">${svgEdges.join("")}${svgNodes.join("")}</svg>`;
+
+    const safeAdvisorUri = (raw) => {
+      const u = String(raw == null ? "" : raw).trim();
+      if (!u || /[\u0000-\u001F\u007F]/.test(u)) return "";
+      return /^(?:zotero|obsidian|https?):\/\//i.test(u) ? u : "";
+    };
 
     const embeddedData = JSON.stringify({
       mode,
@@ -9344,8 +9808,8 @@
         design: s.methodProfile?.designClass || "unknown",
         sampleN: s.methodProfile?.sampleN || null,
         isMaverick: Boolean(graph.sourceMetrics[s.sourceId]?.isMaverick),
-        zoteroUri: s.zotero?.parentKey ? `zotero://select/${s.zotero.libPath || "library"}/items/${s.zotero.parentKey}` : "",
-        doiUrl: s.doi ? `https://doi.org/${s.doi}` : "",
+        zoteroUri: safeAdvisorUri(s.zotero?.parentKey ? `zotero://select/${s.zotero.libPath || "library"}/items/${s.zotero.parentKey}` : ""),
+        doiUrl: safeAdvisorUri(s.doi ? `https://doi.org/${s.doi}` : ""),
       })),
       atoms: safeCorpus.atoms.map((a) => ({
         atomId: a.atomId,
@@ -9355,12 +9819,17 @@
         slotName: a.slotName,
         quote: a.verbatimQuote,
         page: a.pageLabel,
-        zoteroPdfUri: a.backlinks?.zoteroPdfUri || "",
+        zoteroPdfUri: safeAdvisorUri(a.backlinks?.zoteroPdfUri),
       })),
       edges: graph.discoveryEdges || [],
       reviewer2: graph.reviewer2 || null,
       saturation: (trackA && trackA.lensSaturation) || computeLensSaturationScorecard(safeCorpus, activeProfiles, []),
-    }).replace(/<\/script>/gi, "<\\/script>");
+    })
+      .replace(/</g, "\\u003c")
+      .replace(/>/g, "\\u003e")
+      .replace(/&/g, "\\u0026")
+      .replace(/\u2028/g, "\\u2028")
+      .replace(/\u2029/g, "\\u2029");
 
     return `<!DOCTYPE html>
 <html lang="en" data-theme="dark">
@@ -9442,6 +9911,13 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
   let track = "all", cluster = "", slotFilter = "", q = "";
   const byId = new Map(DATA.sources.map(s => [s.sourceId, s]));
   const atomById = new Map(DATA.atoms.map(a => [a.atomId, a]));
+  const atomsBySourceId = new Map();
+  DATA.atoms.forEach(a => {
+    let list = atomsBySourceId.get(a.sourceId);
+    if (!list) { list = []; atomsBySourceId.set(a.sourceId, list); }
+    list.push(a);
+  });
+  const isSafeUri = (u) => typeof u === "string" && /^(?:zotero|obsidian|https?):\\/\\//i.test(u.trim()) && !/[\\u0000-\\u001F\\u007F]/.test(u);
 
   const sel = document.getElementById("sel-cluster");
   DATA.communities.forEach(c => { const o = document.createElement("option"); o.value = c.clusterId; o.textContent = c.label; sel.appendChild(o); });
@@ -9505,13 +9981,16 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
 
     const sg = document.getElementById("sources-grid");
     sg.textContent = "";
-    DATA.sources.filter(s => {
-      if (cluster && s.clusterId !== cluster) return false;
-      const myAtoms = DATA.atoms.filter(a => a.sourceId === s.sourceId && (!slotFilter || a.slotNum === slotFilter));
-      if (slotFilter && !myAtoms.length) return false;
-      if (q && !(s.label + " " + s.title + " " + myAtoms.map(a => a.quote).join(" ")).toLowerCase().includes(q)) return false;
-      return true;
-    }).forEach(s => {
+    const filteredSources = [];
+    DATA.sources.forEach(s => {
+      if (cluster && s.clusterId !== cluster) return;
+      const srcAtoms = atomsBySourceId.get(s.sourceId) || [];
+      const myAtoms = slotFilter ? srcAtoms.filter(a => a.slotNum === slotFilter) : srcAtoms;
+      if (slotFilter && !myAtoms.length) return;
+      if (q && !(s.label + " " + s.title + " " + myAtoms.map(a => a.quote).join(" ")).toLowerCase().includes(q)) return;
+      filteredSources.push({ s, myAtoms });
+    });
+    filteredSources.forEach(({ s, myAtoms }) => {
       const box = document.createElement("div"); box.className = "item";
       const head = document.createElement("div");
       const st = document.createElement("strong"); st.textContent = s.label + " — " + s.title; head.appendChild(st);
@@ -9520,12 +9999,11 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
       meta.textContent = s.design + (s.sampleN ? " (N=" + s.sampleN + ")" : "") + (s.isMaverick ? " · MAVERICK OUTLIER" : "");
       box.appendChild(meta);
       const links = document.createElement("div"); links.className = "controls";
-      if (s.doiUrl) { const a = document.createElement("a"); a.href = s.doiUrl; a.target = "_blank"; a.textContent = "DOI"; links.appendChild(a); }
-      if (s.zoteroUri) { const a = document.createElement("a"); a.href = s.zoteroUri; a.textContent = "Open in Zotero"; links.appendChild(a); }
+      if (isSafeUri(s.doiUrl)) { const a = document.createElement("a"); a.href = s.doiUrl; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = "DOI"; links.appendChild(a); }
+      if (isSafeUri(s.zoteroUri)) { const a = document.createElement("a"); a.href = s.zoteroUri; a.textContent = "Open in Zotero"; links.appendChild(a); }
       if (links.childNodes.length) box.appendChild(links);
       const det = document.createElement("details");
       const sum = document.createElement("summary");
-      const myAtoms = DATA.atoms.filter(a => a.sourceId === s.sourceId && (!slotFilter || a.slotNum === slotFilter));
       sum.textContent = myAtoms.length + " verbatim coded passage(s)";
       det.appendChild(sum);
       myAtoms.forEach(a => {
@@ -9533,7 +10011,7 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
         const dot = document.createElement("span"); dot.style.color = a.slotHex; dot.textContent = "● ";
         qb.appendChild(dot);
         qb.appendChild(document.createTextNode("[" + a.slotName + ", p. " + (a.page || "?") + '] "' + a.quote + '" '));
-        if (a.zoteroPdfUri) { const lk = document.createElement("a"); lk.href = a.zoteroPdfUri; lk.textContent = "[PDF]"; qb.appendChild(lk); }
+        if (isSafeUri(a.zoteroPdfUri)) { const lk = document.createElement("a"); lk.href = a.zoteroPdfUri; lk.textContent = "[PDF]"; qb.appendChild(lk); }
         det.appendChild(qb);
       });
       box.appendChild(det);
@@ -10117,8 +10595,9 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
       const startLine = i + 1;
       let endIdx = i + 1;
       const bodyLines = [];
+      const endRe = new RegExp(`^\\s*<!--\\s*ZF_NOTE_END_${key}\\s*-->\\s*$`, "i");
       while (endIdx < lines.length) {
-        if (new RegExp(`^\\s*<!--\\s*ZF_NOTE_END_${key}\\s*-->\\s*$`, "i").test(lines[endIdx])) break;
+        if (endRe.test(lines[endIdx])) break;
         bodyLines.push(lines[endIdx]);
         endIdx++;
       }
@@ -10459,6 +10938,642 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
     };
   }
 
+  function nextMatrixFieldCycleValue(fieldKey, currentValue) {
+    const cur = String(currentValue || "").trim();
+    const cycles = {
+      tpt_reading_tier: ["", "1_Full_Read", "2_Targeted_Skim", "3_Parked"],
+      prisma_status: ["", "Included", "Screening", "Excluded"],
+      tct_stance: ["", "Supporting", "Contrasting", "Methodological", "Neutral"],
+    };
+    const arr = cycles[fieldKey];
+    if (!arr) return cur;
+    const idx = arr.findIndex((v) => v.toLowerCase() === cur.toLowerCase());
+    return arr[(idx + 1) % arr.length];
+  }
+
+  function buildBasesSynthesisMatrixModel(rows = [], opts = {}) {
+    const mode = opts.columnMode === "objectives" || opts.columnMode === "properties" ? opts.columnMode : "slots";
+    const slotList = Array.isArray(opts.slots) && opts.slots.length ? opts.slots : DEFAULT_SLOTS;
+    const objList = Array.isArray(opts.objectives) ? opts.objectives : [];
+    let columns = [];
+    if (mode === "slots") {
+      columns = slotList.map((sl) => ({
+        key: String(sl.num),
+        label: `S${sl.num}`,
+        fullLabel: sl.name || `Slot ${sl.num}`,
+        hex: sl.hex || "#94a3b8",
+        kind: "slot",
+      }));
+    } else if (mode === "objectives") {
+      columns = objList.map((ob, i) => ({
+        key: String(ob.id || `obj-${i}`),
+        label: String(ob.shortName || ob.name || `Obj ${i + 1}`).slice(0, 14),
+        fullLabel: ob.name || `Objective ${i + 1}`,
+        hex: ob.color || "#38bdf8",
+        keywords: Array.isArray(ob.keywords) ? ob.keywords.map((k) => String(k || "").toLowerCase()).filter(Boolean) : [],
+        kind: "objective",
+      }));
+    } else {
+      columns = [
+        { key: "tct_cluster", label: "Cluster", fullLabel: "Cluster", kind: "prop" },
+        { key: "tct_design", label: "Design", fullLabel: "Study Design", kind: "prop" },
+        { key: "tct_sample_n", label: "N", fullLabel: "Sample N", kind: "prop" },
+        { key: "tct_open_gaps", label: "Gaps", fullLabel: "Open Gaps", kind: "prop" },
+        { key: "tct_maverick", label: "Mav", fullLabel: "Maverick", kind: "prop" },
+        { key: "tct_audit", label: "Audit", fullLabel: "Layer 4 Audit", kind: "prop" },
+      ];
+    }
+
+    let totalCoded = 0;
+    let retractedCount = 0;
+    let warnCount = 0;
+    let passCount = 0;
+
+    const normRows = (Array.isArray(rows) ? rows : []).map((r) => {
+      const fm = (r && r.frontmatter) || {};
+      const counts = (r && r.slotCounts) || {};
+      const quotes = (r && r.slotQuotes) || {};
+      const audit = String((r && r.auditHealth) || fm.tct_audit || "").toLowerCase();
+      if (audit === "retracted") retractedCount++;
+      else if (audit === "concern" || audit === "erratum" || audit === "preprint-upgraded" || audit === "warn") warnCount++;
+      else if (audit === "pass" || audit === "healthy") passCount++;
+
+      const cells = {};
+      let rowTotal = 0;
+      for (const col of columns) {
+        if (col.kind === "slot") {
+          const cnt = Number(counts[col.key] || 0);
+          rowTotal += cnt;
+          cells[col.key] = { count: cnt, quotes: Array.isArray(quotes[col.key]) ? quotes[col.key] : [] };
+        } else if (col.kind === "objective") {
+          const kws = col.keywords || [];
+          const allText = String(r.searchText || r.title || "").toLowerCase();
+          let matchedQuotes = [];
+          for (const qArr of Object.values(quotes)) {
+            if (!Array.isArray(qArr)) continue;
+            for (const q of qArr) {
+              const qt = String(q.quote || q.text || "").toLowerCase();
+              if (!kws.length || kws.some((kw) => qt.includes(kw))) {
+                matchedQuotes.push(q);
+              }
+            }
+          }
+          if (!matchedQuotes.length && kws.length && kws.some((kw) => allText.includes(kw))) {
+            cells[col.key] = { count: 1, quotes: [] };
+          } else {
+            cells[col.key] = { count: kws.length ? matchedQuotes.length : 0, quotes: matchedQuotes };
+          }
+        } else {
+          cells[col.key] = { value: fm[col.key] == null ? "" : String(fm[col.key]) };
+        }
+      }
+      totalCoded += rowTotal || Object.values(counts).reduce((a, b) => a + Number(b || 0), 0);
+
+      return {
+        filePath: r.filePath || "",
+        title: r.title || r.filePath || "Untitled",
+        citekey: r.citekey || fm.citationKey || fm.citekey || "",
+        year: r.year || fm.year || "",
+        readingTier: String(fm.tpt_reading_tier || ""),
+        prismaStatus: String(fm.prisma_status || ""),
+        stance: String(fm.tct_stance || ""),
+        auditHealth: audit,
+        totalCoded: rowTotal,
+        cells,
+      };
+    });
+
+    return {
+      columnMode: mode,
+      columns,
+      rows: normRows,
+      summary: {
+        totalPapers: normRows.length,
+        totalCoded,
+        retractedCount,
+        warnCount,
+        passCount,
+      },
+    };
+  }
+
+  // ── Sprint 2: Manual Cross-PDF Annotation-to-Annotation Links ─────────────
+
+  function parseManualAnnotationLinks(text) {
+    const src = String(text == null ? "" : text);
+    const out = [];
+    if (!src || src.indexOf("zotero://open-pdf/") === -1) return out;
+    const re = /\[Link:\s*([A-Za-z]+)\s*(?:→|->)\s*([^\]]+)\]\((zotero:\/\/open-pdf\/(library|groups\/\d+)\/items\/([A-Za-z0-9]+)(?:\?([^)\s]*))?)\)/gi;
+    let m;
+    while ((m = re.exec(src)) !== null) {
+      const rawRel = String(m[1] || "Related").trim();
+      const relMap = { supports: "Supports", contrasts: "Contrasts", extends: "Extends", method: "Method", related: "Related" };
+      const relation = relMap[rawRel.toLowerCase()] || "Related";
+      const label = String(m[2] || "").trim();
+      const uri = m[3];
+      const libraryPath = m[4];
+      const attachmentKey = m[5];
+      const query = m[6] || "";
+      let pageLabel = "";
+      let annotationKey = "";
+      if (query) {
+        for (const part of query.split("&")) {
+          const kv = part.split("=");
+          const k = decodeURIComponent(kv[0] || "").toLowerCase();
+          const v = kv.length > 1 ? decodeURIComponent(kv.slice(1).join("=")) : "";
+          if (k === "page") pageLabel = v;
+          else if (k === "annotation") annotationKey = v;
+        }
+      }
+      out.push({ relation, label, uri, libraryPath, attachmentKey, pageLabel, annotationKey, raw: m[0] });
+    }
+    return out;
+  }
+
+  function _manualRelationToStance(relation) {
+    const r = String(relation || "").toLowerCase();
+    if (r === "contrasts") return "contrasting";
+    if (r === "method") return "methodological-reuse";
+    return "supporting";
+  }
+
+  function detectManualAnnotationLinkEdges(corpus) {
+    const sources = Array.isArray(corpus && corpus.sources) ? corpus.sources : [];
+    const atoms = Array.isArray(corpus && corpus.atoms) ? corpus.atoms : [];
+    const atomByAnnKey = new Map();
+    const sourceByAttKey = new Map();
+    const firstAtomBySource = new Map();
+
+    for (const s of sources) {
+      if (!s || !s.sourceId) continue;
+      const attKeys = (s.zotero && Array.isArray(s.zotero.pdfAttachmentKeys)) ? s.zotero.pdfAttachmentKeys : [];
+      for (const ak of attKeys) {
+        if (ak) sourceByAttKey.set(String(ak).toUpperCase(), s.sourceId);
+      }
+    }
+    for (const a of atoms) {
+      if (!a || !a.sourceId) continue;
+      if (!firstAtomBySource.has(a.sourceId)) firstAtomBySource.set(a.sourceId, a.atomId || "");
+      const annKey = (a.locator && a.locator.zoteroAnnotationKey) || a.zoteroAnnotationKey || "";
+      if (annKey) atomByAnnKey.set(String(annKey).toUpperCase(), { sourceId: a.sourceId, atomId: a.atomId || "" });
+      const attKey = (a.locator && a.locator.zoteroAttachmentKey) || a.zoteroAttachmentKey || "";
+      if (attKey && !sourceByAttKey.has(String(attKey).toUpperCase())) {
+        sourceByAttKey.set(String(attKey).toUpperCase(), a.sourceId);
+      }
+    }
+
+    const seen = new Set();
+    const edges = [];
+    for (const a of atoms) {
+      if (!a || !a.sourceId) continue;
+      const haystack = [a.comment, a.userComment, a.verbatimQuote].filter(Boolean).join("\n");
+      if (!haystack || haystack.indexOf("zotero://open-pdf/") === -1) continue;
+      const links = parseManualAnnotationLinks(haystack);
+      for (const lk of links) {
+        let targetSourceId = "";
+        let targetAtomId = "";
+        if (lk.annotationKey) {
+          const hit = atomByAnnKey.get(lk.annotationKey.toUpperCase());
+          if (hit) {
+            targetSourceId = hit.sourceId;
+            targetAtomId = hit.atomId;
+          }
+        }
+        if (!targetSourceId && lk.attachmentKey) {
+          const sid = sourceByAttKey.get(lk.attachmentKey.toUpperCase());
+          if (sid) {
+            targetSourceId = sid;
+            targetAtomId = firstAtomBySource.get(sid) || "";
+          }
+        }
+        if (!targetSourceId || targetSourceId === a.sourceId) continue;
+        const [minS, maxS] = a.sourceId.localeCompare(targetSourceId) < 0
+          ? [a.sourceId, targetSourceId]
+          : [targetSourceId, a.sourceId];
+        const dedupeKey = `${minS}|${maxS}|${lk.relation}`;
+        if (seen.has(dedupeKey)) continue;
+        seen.add(dedupeKey);
+        edges.push({
+          edgeId: `man_${edges.length + 1}_${minS}_${maxS}_${lk.relation.toLowerCase()}`,
+          kind: "manual-link",
+          sourceA: minS,
+          sourceB: maxS,
+          isInvisible: true,
+          tracks: ["objective", "epoche"],
+          score: 0.99,
+          relation: lk.relation,
+          stance: _manualRelationToStance(lk.relation),
+          title: `Manual Annotation Link (${lk.relation})`,
+          summary: `Curated cross-PDF link (${lk.relation}): ${lk.label || lk.attachmentKey}`,
+          atomIdA: minS === a.sourceId ? (a.atomId || "") : targetAtomId,
+          atomIdB: maxS === a.sourceId ? (a.atomId || "") : targetAtomId,
+        });
+      }
+    }
+    edges.sort((x, y) => x.edgeId.localeCompare(y.edgeId));
+    return edges;
+  }
+
+  // ── Wave 9: Stance Mapping, Toulmin Map, Timeline SVG & Open Snowballing ──
+
+  function classifyEdgeStance(edge) {
+    const kind = String((edge && edge.kind) || "").toLowerCase();
+    if (kind === "manual-link") {
+      const st = _manualRelationToStance(edge && edge.relation);
+      if (st === "contrasting") return { stance: "contrasting", label: "Contrasting (Manual)", color: "#F59E0B" };
+      if (st === "methodological-reuse") return { stance: "methodological-reuse", label: "Method (Manual)", color: "#F59E0B" };
+      return { stance: "supporting", label: "Supporting (Manual)", color: "#F59E0B" };
+    }
+    if (kind === "contradicts" || kind === "friction") {
+      return { stance: "contrasting", label: "Contrasting", color: "#F19837" };
+    }
+    if (kind === "swanson-abc") {
+      return { stance: "swanson-bridge", label: "Swanson Bridge", color: "#FFD400" };
+    }
+    if (kind === "gap-resolved" || kind === "gap-partial") {
+      return { stance: "gap-resolution", label: "Gap Resolution", color: "#E56EEE" };
+    }
+    if (kind === "methodological-reuse") {
+      return { stance: "methodological-reuse", label: "Methodological Reuse", color: "#A78BFA" };
+    }
+    return { stance: "supporting", label: "Supporting", color: "#5FB236" };
+  }
+
+  function buildToulminArgumentMap(corpus, offlineGraph) {
+    const atoms = Array.isArray(corpus && corpus.atoms) ? corpus.atoms : [];
+    const edges = Array.isArray(offlineGraph && offlineGraph.discoveryEdges) ? offlineGraph.discoveryEdges : [];
+    const claims = [];
+    const grounds = [];
+    const warrants = [];
+    const gaps = [];
+    for (const a of atoms) {
+      const sn = Number(a.slot || a.slotNum || 0);
+      const item = {
+        atomId: a.atomId,
+        sourceId: a.sourceId,
+        text: String(a.verbatimQuote || a.quote || "").slice(0, 180),
+        pageLabel: a.pageLabel || "",
+      };
+      if (sn === 4) {
+        claims.push(item);
+        grounds.push(item);
+      } else if (sn === 5 || sn === 6) {
+        warrants.push(item);
+      } else if (sn === 7) {
+        gaps.push(item);
+      }
+    }
+    const rebuttals = edges
+      .filter((e) => e.kind === "contradicts" || e.kind === "friction")
+      .map((e) => ({
+        edgeId: e.edgeId,
+        sourceA: e.sourceA,
+        sourceB: e.sourceB,
+        title: e.title || e.summary || "Empirical Tension",
+      }));
+    return { claims, grounds, warrants, rebuttals, gaps };
+  }
+
+  function xmlEscTimeline(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function renderParadigmTimelineSVG(corpus, offlineGraph, opts = {}) {
+    const isLight = opts.theme === "light";
+    const bg = isLight ? "#f8fafc" : "#05070a";
+    const panel = isLight ? "#ffffff" : "#0b101b";
+    const border = isLight ? "#cbd5e1" : "#24324a";
+    const text = isLight ? "#0f172a" : "#f8fafc";
+    const muted = isLight ? "#475569" : "#94a3b8";
+    const sources = (Array.isArray(corpus && corpus.sources) ? corpus.sources : []).slice();
+    const clusters = Array.isArray(offlineGraph && offlineGraph.clusters) ? offlineGraph.clusters : [];
+    const edges = Array.isArray(offlineGraph && offlineGraph.discoveryEdges) ? offlineGraph.discoveryEdges : [];
+    const slots = (corpus && corpus.taxonomy && Array.isArray(corpus.taxonomy.slots) && corpus.taxonomy.slots.length)
+      ? corpus.taxonomy.slots
+      : DEFAULT_SLOTS;
+    const slotHex = new Map(slots.map((s) => [String(s.num), s.hex || "#38bdf8"]));
+
+    const years = sources.map((s) => Number(s.year)).filter((y) => Number.isFinite(y) && y > 1800 && y < 2200);
+    const minY = years.length ? Math.min(...years) : 2018;
+    const maxY = years.length ? Math.max(...years) : 2026;
+    const spanY = Math.max(1, maxY - minY);
+
+    const laneClusterIds = clusters.length ? clusters.map((c) => c.clusterId) : ["default"];
+    const laneLabels = new Map(clusters.map((c) => [c.clusterId, c.label || c.clusterId]));
+    if (!clusters.length) laneLabels.set("default", "Corpus");
+
+    const sourceCluster = new Map();
+    const smMap = (offlineGraph && offlineGraph.sourceMetrics) || {};
+    for (const s of sources) {
+      const m = smMap[s.sourceId];
+      sourceCluster.set(s.sourceId, (m && m.clusterId && laneLabels.has(m.clusterId)) ? m.clusterId : laneClusterIds[0]);
+    }
+
+    const W = 1200;
+    const padL = 220;
+    const padR = 50;
+    const padT = 84;
+    const laneH = 92;
+    const H = Math.max(320, padT + laneClusterIds.length * laneH + 74);
+    const plotW = W - padL - padR;
+
+    const xForYear = (yr) => {
+      const safeYr = Number.isFinite(yr) ? yr : minY;
+      return padL + ((safeYr - minY) / spanY) * plotW;
+    };
+
+    const parts = [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Paradigm-Shift Timeline">`,
+      `<rect x="0" y="0" width="${W}" height="${H}" fill="${bg}"/>`,
+      `<text x="28" y="38" fill="${text}" font-family="Inter, sans-serif" font-size="20" font-weight="700">Paradigm-Shift Timeline (${minY}–${maxY})</text>`,
+      `<text x="28" y="58" fill="${muted}" font-family="Inter, sans-serif" font-size="12">${sources.length} source(s) · ${laneClusterIds.length} cluster swimlane(s) · Generated by Taxonomy Constellation</text>`,
+    ];
+
+    laneClusterIds.forEach((cid, idx) => {
+      const yTop = padT + idx * laneH;
+      const lbl = String(laneLabels.get(cid) || cid).slice(0, 28);
+      parts.push(`<rect x="18" y="${yTop + 4}" width="${W - 36}" height="${laneH - 10}" rx="10" fill="${panel}" stroke="${border}" stroke-width="1"/>`);
+      parts.push(`<text x="32" y="${yTop + laneH / 2 + 4}" fill="${text}" font-family="Inter, sans-serif" font-size="12" font-weight="600">${xmlEscTimeline(lbl)}</text>`);
+    });
+
+    const tickStep = Math.max(1, Math.ceil(spanY / 8));
+    for (let y = minY; y <= maxY; y += tickStep) {
+      const tx = xForYear(y).toFixed(1);
+      parts.push(`<line x1="${tx}" y1="${padT}" x2="${tx}" y2="${H - 46}" stroke="${border}" stroke-dasharray="3,4" stroke-width="1"/>`);
+      parts.push(`<text x="${tx}" y="${H - 26}" fill="${muted}" font-family="Inter, sans-serif" font-size="11" text-anchor="middle">${y}</text>`);
+    }
+
+    const posById = new Map();
+    const laneCount = new Map();
+    for (const s of sources) {
+      const cid = sourceCluster.get(s.sourceId);
+      const lIdx = Math.max(0, laneClusterIds.indexOf(cid));
+      const seenInLane = laneCount.get(cid) || 0;
+      laneCount.set(cid, seenInLane + 1);
+      const x = xForYear(Number(s.year));
+      const yOff = ((seenInLane % 3) - 1) * 16;
+      const y = padT + lIdx * laneH + laneH / 2 + yOff;
+      posById.set(s.sourceId, { x, y, s });
+    }
+
+    for (const e of edges) {
+      if (e.kind !== "gap-resolved" && e.kind !== "gap-partial" && e.kind !== "swanson-abc") continue;
+      const pA = posById.get(e.sourceA);
+      const pB = posById.get(e.sourceB);
+      if (!pA || !pB) continue;
+      const col = e.kind === "swanson-abc" ? "#FFD400" : "#E56EEE";
+      const mx = ((pA.x + pB.x) / 2).toFixed(1);
+      const my = (Math.min(pA.y, pB.y) - 24).toFixed(1);
+      parts.push(`<path d="M ${pA.x.toFixed(1)} ${pA.y.toFixed(1)} Q ${mx} ${my} ${pB.x.toFixed(1)} ${pB.y.toFixed(1)}" fill="none" stroke="${col}" stroke-width="1.6" stroke-dasharray="5,4" opacity="0.72"/>`);
+    }
+
+    for (const { x, y, s } of posById.values()) {
+      let domHex = "#38bdf8";
+      let bestCnt = -1;
+      for (const [k, v] of Object.entries(s.slotCounts || {})) {
+        if (Number(v) > bestCnt) {
+          bestCnt = Number(v);
+          domHex = slotHex.get(String(k)) || "#38bdf8";
+        }
+      }
+      const isRetracted = String(s.auditHealth || "").toLowerCase() === "retracted";
+      if (isRetracted) {
+        parts.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="13" fill="none" stroke="#EF4444" stroke-width="2"/>`);
+      }
+      parts.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="8.5" fill="${domHex}" stroke="${panel}" stroke-width="2"/>`);
+      const shortLbl = String(s.displayAuthorYear || s.title || s.sourceId).slice(0, 20);
+      parts.push(`<text x="${x.toFixed(1)}" y="${(y + 20).toFixed(1)}" fill="${text}" font-family="Inter, sans-serif" font-size="9.5" text-anchor="middle">${xmlEscTimeline(shortLbl)}</text>`);
+    }
+
+    parts.push(`<text x="28" y="${H - 10}" fill="${muted}" font-family="Inter, sans-serif" font-size="10.5">● Dominant taxonomy slot · Yellow dashed: Swanson A-B-C bridge · Magenta dashed: Gap→Finding resolution · Red ring: Retracted</text>`);
+    parts.push(`</svg>`);
+    return parts.join("");
+  }
+
+  function normalizeDoi(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return "";
+    const stripped = s
+      .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "")
+      .replace(/^doi:\s*/i, "")
+      .replace(/[.,;)\]]+$/g, "")
+      .trim()
+      .toLowerCase();
+    return /^10\.\d{4,9}\/\S+$/.test(stripped) ? stripped : "";
+  }
+
+  function extractSeedWorksForSnowball(corpus) {
+    const sources = Array.isArray(corpus && corpus.sources) ? corpus.sources : [];
+    const seen = new Set();
+    const seeds = [];
+    for (const s of sources) {
+      const id = String(s.sourceId || s.citekey || s.title || "");
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      const fm = s.frontmatter || s.metadata || {};
+      const doi = normalizeDoi(s.doi || fm.doi || fm.DOI || (s.zotero && s.zotero.doi) || "");
+      seeds.push({
+        sourceId: s.sourceId || id,
+        title: String(s.title || s.displayAuthorYear || id),
+        year: Number.isInteger(Number(s.year)) ? Number(s.year) : null,
+        citekey: s.citekey || "",
+        doi,
+      });
+    }
+    return seeds;
+  }
+
+  function buildOpenAlexSnowballUrls(doiOrWorkId, opts = {}) {
+    const raw = String(doiOrWorkId || "").trim();
+    const mailto = opts.mailto ? `&mailto=${encodeURIComponent(String(opts.mailto).trim())}` : "";
+    const mailtoFirst = opts.mailto ? `?mailto=${encodeURIComponent(String(opts.mailto).trim())}` : "";
+    const cleanDoi = normalizeDoi(raw);
+    const workPath = cleanDoi
+      ? `https://api.openalex.org/works/https://doi.org/${encodeURIComponent(cleanDoi)}`
+      : `https://api.openalex.org/works/${encodeURIComponent(raw)}`;
+    const filterId = cleanDoi ? `doi:${encodeURIComponent(cleanDoi)}` : encodeURIComponent(raw);
+    return {
+      workUrl: `${workPath}${mailtoFirst}`,
+      forwardUrl: `https://api.openalex.org/works?filter=cites:${filterId}&per-page=25&sort=cited_by_count:desc${mailto}`,
+      batchRefUrl(refIds) {
+        const ids = (Array.isArray(refIds) ? refIds : [])
+          .map((id) => String(id || "").trim().replace(/^https?:\/\/openalex\.org\//i, ""))
+          .filter(Boolean)
+          .slice(0, 40);
+        if (!ids.length) return "";
+        return `https://api.openalex.org/works?filter=openalex_id:${ids.join("|")}&per-page=40${mailto}`;
+      },
+    };
+  }
+
+  function computeMissingPillarCandidates(seedWorks, fetchedRecords, opts = {}) {
+    const seeds = Array.isArray(seedWorks) ? seedWorks : [];
+    const recs = Array.isArray(fetchedRecords) ? fetchedRecords : [];
+    const seedDois = new Set(seeds.map((s) => normalizeDoi(s.doi)).filter(Boolean));
+    const seedTitleYears = new Set(
+      seeds.map((s) => `${normalizeKey(s.title || "")}|${s.year || ""}`).filter((k) => !k.startsWith("|"))
+    );
+
+    const byKey = new Map();
+    let backwardRaw = 0;
+    let forwardRaw = 0;
+    let duplicatesRemoved = 0;
+
+    for (const rec of recs) {
+      const dir = rec.direction === "forward" ? "forward" : "backward";
+      if (dir === "forward") forwardRaw++;
+      else backwardRaw++;
+
+      const doi = normalizeDoi(rec.doi);
+      const normTitle = normalizeKey(rec.title || "");
+      const yr = rec.year ? Number(rec.year) : null;
+      if (doi && seedDois.has(doi)) {
+        duplicatesRemoved++;
+        continue;
+      }
+      if (normTitle && seedTitleYears.has(`${normTitle}|${yr || ""}`)) {
+        duplicatesRemoved++;
+        continue;
+      }
+      const key = doi || `${normTitle}|${yr || ""}` || String(rec.id || "");
+      if (!key) continue;
+
+      let entry = byKey.get(key);
+      if (!entry) {
+        entry = {
+          id: rec.id || key,
+          title: String(rec.title || doi || key),
+          authors: String(rec.authors || "Unknown"),
+          year: yr,
+          doi,
+          citedByCount: Math.max(0, Number(rec.citedByCount || 0)),
+          oaPdfUrl: rec.oaPdfUrl ? String(rec.oaPdfUrl) : "",
+          directions: new Set(),
+          linkedSeedIds: new Set(),
+        };
+        byKey.set(key, entry);
+      } else {
+        duplicatesRemoved++;
+        if (Number(rec.citedByCount || 0) > entry.citedByCount) entry.citedByCount = Number(rec.citedByCount || 0);
+        if (!entry.oaPdfUrl && rec.oaPdfUrl) entry.oaPdfUrl = String(rec.oaPdfUrl);
+      }
+      entry.directions.add(dir);
+      if (rec.seedId) entry.linkedSeedIds.add(rec.seedId);
+    }
+
+    const candidates = [...byKey.values()].map((e) => {
+      const hasBack = e.directions.has("backward");
+      const hasFwd = e.directions.has("forward");
+      const direction = hasBack && hasFwd ? "both" : hasFwd ? "forward" : "backward";
+      const seedLinksCount = e.linkedSeedIds.size || 1;
+      const pillarScore = Math.min(
+        100,
+        Math.round(
+          seedLinksCount * 32 +
+            Math.min(40, Math.log10(e.citedByCount + 1) * 14) +
+            (e.oaPdfUrl ? 8 : 0) +
+            (direction === "both" ? 12 : 0)
+        )
+      );
+      return {
+        id: e.id,
+        title: e.title,
+        authors: e.authors,
+        year: e.year,
+        doi: e.doi,
+        citedByCount: e.citedByCount,
+        oaPdfUrl: e.oaPdfUrl,
+        direction,
+        linkedSeedIds: [...e.linkedSeedIds],
+        seedLinksCount,
+        pillarScore,
+      };
+    });
+
+    candidates.sort(
+      (a, b) =>
+        b.pillarScore - a.pillarScore ||
+        b.seedLinksCount - a.seedLinksCount ||
+        b.citedByCount - a.citedByCount ||
+        a.title.localeCompare(b.title)
+    );
+
+    const limit = Math.max(1, Number(opts.limit || 20));
+    return {
+      seedsTotal: seeds.length,
+      seedsWithDoi: seeds.filter((s) => Boolean(s.doi)).length,
+      backwardRaw,
+      forwardRaw,
+      duplicatesRemoved,
+      candidates: candidates.slice(0, limit),
+    };
+  }
+
+  function buildDemoSnowballResult(corpus) {
+    const seeds = extractSeedWorksForSnowball(corpus);
+    const s0 = seeds[0]?.sourceId || "seed-0";
+    const s1 = seeds[1]?.sourceId || s0;
+    const s2 = seeds[2]?.sourceId || s1;
+    const recs = [
+      { id: "demo-w1", title: "Epistemic Trust and Algorithmic Provenance in Collaborative Review", authors: "Okonkwo & Lindholm", year: 2021, doi: "10.1000/demo.pillar1", citedByCount: 412, oaPdfUrl: "https://openalex.org/W0000001", direction: "backward", seedId: s0 },
+      { id: "demo-w1", title: "Epistemic Trust and Algorithmic Provenance in Collaborative Review", authors: "Okonkwo & Lindholm", year: 2021, doi: "10.1000/demo.pillar1", citedByCount: 412, oaPdfUrl: "https://openalex.org/W0000001", direction: "forward", seedId: s1 },
+      { id: "demo-w2", title: "Longitudinal Audits of Explainable Scoring Interfaces", authors: "Nakamura et al.", year: 2025, doi: "10.1000/demo.pillar2", citedByCount: 84, oaPdfUrl: "", direction: "forward", seedId: s0 },
+      { id: "demo-w2", title: "Longitudinal Audits of Explainable Scoring Interfaces", authors: "Nakamura et al.", year: 2025, doi: "10.1000/demo.pillar2", citedByCount: 84, oaPdfUrl: "", direction: "forward", seedId: s2 },
+      { id: "demo-w3", title: "Foundations of Qualitative Traceability Across Mixed Methods", authors: "Delgado", year: 2018, doi: "10.1000/demo.pillar3", citedByCount: 620, oaPdfUrl: "https://openalex.org/W0000003", direction: "backward", seedId: s1 },
+    ];
+    return Object.assign({ isDemo: true }, computeMissingPillarCandidates(seeds, recs));
+  }
+
+  function formatPrismaTarcisLogMD(snowballResult, opts = {}) {
+    const sr = snowballResult || { seedsTotal: 0, seedsWithDoi: 0, backwardRaw: 0, forwardRaw: 0, duplicatesRemoved: 0, candidates: [] };
+    const dateStr = opts.dateISO || new Date().toISOString().slice(0, 10);
+    const scopeName = String(opts.scopeName || "Constellation Corpus");
+    const lines = [
+      "---",
+      "prisma_tarcis: true",
+      `snowball_date: ${dateStr}`,
+      `scope: "${scopeName.replace(/"/g, '\\"')}"`,
+      `database: "${sr.isDemo ? "Offline Demo Preview" : "OpenAlex"}"`,
+      `seeds_total: ${sr.seedsTotal || 0}`,
+      `candidates_ranked: ${(sr.candidates || []).length}`,
+      "---",
+      "",
+      `# PRISMA 2020 + TARCiS Citation Snowballing Log — ${scopeName}`,
+      "",
+      `- **Date:** ${dateStr}`,
+      `- **Source:** ${sr.isDemo ? "Offline Demo Preview (synthetic)" : "OpenAlex API (bare DOI queries only)"}`,
+      `- **Seed Works:** ${sr.seedsTotal || 0} (${sr.seedsWithDoi || 0} with DOIs)`,
+      `- **Backward References Identified:** ${sr.backwardRaw || 0}`,
+      `- **Forward Citations Identified:** ${sr.forwardRaw || 0}`,
+      `- **Duplicates / Existing Seeds Removed:** ${sr.duplicatesRemoved || 0}`,
+      `- **Missing Pillar Candidates Retained:** ${(sr.candidates || []).length}`,
+      "",
+      "## Ranked Missing Pillars",
+      "",
+      "| Score | Title | Authors | Year | Direction | Seeds | Cited | DOI / OA |",
+      "| ---: | --- | --- | :---: | :---: | ---: | ---: | --- |",
+    ];
+    for (const c of sr.candidates || []) {
+      const cleanT = String(c.title || "").replace(/\|/g, "\\|");
+      const cleanA = String(c.authors || "").replace(/\|/g, "\\|");
+      const link = c.oaPdfUrl ? `[OA PDF](${c.oaPdfUrl})` : c.doi ? `\`${c.doi}\`` : "—";
+      lines.push(`| ${c.pillarScore} | ${cleanT} | ${cleanA} | ${c.year || "—"} | ${c.direction} | ${c.seedLinksCount} | ${c.citedByCount} | ${link} |`);
+    }
+    lines.push(
+      "",
+      "## TARCiS Screening Checklist",
+      "- [ ] Screen top-ranked Missing Pillars by title/abstract for inclusion.",
+      "- [ ] Fetch legal OA PDFs into Zotero / Vault and tag `#snowball-iteration-1`.",
+      "- [ ] Re-run snowballing if new core works are added (stop on theoretical saturation).",
+      ""
+    );
+    return lines.join("\n");
+  }
+
   // ── Exported API (Complete Spec §7 Contract) ──────────────────────────────
 
   return {
@@ -10549,6 +11664,19 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
     exportCorpusMatrixCSV,
     buildFrontmatterHydrationMap,
     exportObsidianBaseYAML,
+    buildBasesSynthesisMatrixModel,
+    nextMatrixFieldCycleValue,
+    classifyEdgeStance,
+    parseManualAnnotationLinks,
+    detectManualAnnotationLinkEdges,
+    buildToulminArgumentMap,
+    renderParadigmTimelineSVG,
+    normalizeDoi,
+    extractSeedWorksForSnowball,
+    buildOpenAlexSnowballUrls,
+    computeMissingPillarCandidates,
+    buildDemoSnowballResult,
+    formatPrismaTarcisLogMD,
     renderStandaloneAdvisorBriefHTML,
     renderConstellationBentoBannerSVG,
     sanitizeNoteFileSegment,

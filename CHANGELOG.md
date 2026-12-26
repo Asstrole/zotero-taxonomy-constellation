@@ -1,6 +1,48 @@
 # Changelog
 
-All notable changes to **Taxonomy Constellation for Zotero 7+** (`zotero-taxonomy-constellation@asstrole`) are documented in this file.
+All notable changes to **Taxonomy Constellation for Zotero 7–10** (`zotero-taxonomy-constellation@asstrole`) are documented in this file.
+
+## [1.6.0] - 2026-12-25
+
+- **Precision-Instrument UIX, Unified Zotero `7–10` `:root` Light/Dark Headers, Sticky `Apps ▾` Docks & `110+`-Selector Capture Cart v2 (`2026-12-25` Public Beta):** Shipped shared `8`-way `irb-shield-core.js` fail-closed LLM/CLI scrubbing (with pre-fold `__proto__`/`constructor`/`prototype` key guards), `auto`-theme `:root[data-theme]` live Gecko `10.0.10` sync, and `[hidden]` visibility guards; standardized `76×46` dialog & `48×30` inline-`<svg>` Item-Pane Bento headers (`:root` selectors matching all `17/17` `<window>`/`<vbox>` `.xhtml` documents, title-adjacent workspace `Apps ▾` / `Apps ▴` sticky ON/OFF companion toggles with live Light-Mode theme refresh, narrow `~315px` zero-clipping layout, `@media (prefers-color-scheme: light)` WCAG AA parity, `[BETA]` badge, `2px` `:focus-visible` outlines, `@media (prefers-reduced-motion: reduce)`), Gecko compartment-safe ES6 `Proxy` `Zotero.AporiaCaptureCartStore`, and Capture Cart v2 (`110+`-selector live `.aa-zdoc-privacy-veil-active` veil, `⚠️ Unredacted` AA badge + batch `✨ Smart Black-out (N)`, `⊞ 2-Col` Grid, `▲/▼` reorder, `aporia-irb-shield-v1` upload blocking, and Markdown breakout neutralization).
+- **Wave 2 Zotero `7–10` Lifecycle, Scale & XPCOM Hardening (`Battery 02`):** Fixed `PreferencePanes.register` script/stylesheet loading, `onStartup` menu-registration ordering, `bootstrap.js` partial-startup rollback, 3× Zotero 7 `FilePicker` fallbacks, accelerated `computeBrandesBetweenness` with typed arrays & deterministic pivot sampling (plus self-loop guard), hardened `tag-tree-core.js` case-collision & `#` preservation, and synced shared Zotero `7–10` Capture Cart 2.0 & overlay teardown (`Public Beta`).
+- **Pre-Launch Synthesis Hardening, `169×` Bridge Speedup, Enriched Tag Tree & Visual Studio Guides (`Battery 01`):** Accelerated `detectSwansonBridges` `169×` (`5,945ms → 35ms`), XSS-hardened pinned diagrams, upgraded `Nested Tag Tree Explorer` (`HIERARCHY & MATCH` + `ITEM TYPES` tracks, `📋 Copy Outline`, draggable split resizer), added Light-Mode Multi-Ring SVG & CSS parity, and shipped 6-tab `Taxonomy Constellation` + 4-tab `Nested Tag Tree` Dark/Light SVG Visual Studio Guides & Zotero Privacy Capture Cart 2.0 (`Public Beta`).
+- **Study Chronicle (`L0 → L5`) & Unified Sidebar UX**: Added end-to-end `Study Chronicle` running reporting, pinnable run memory, surgical sync-zone Overall & Single-Level (`Study L0.md`..`L5.md`) Markdown saves, read-only `Inspect` vs. `Make Active` rollback safety, `🟢/🟠/⚫` project status lights with Library Sentinel `auto/on/off` staleness watch, toggleable Cross-App Zotero ↔ Obsidian sync, default-ON per-vault Study Chronicle isolation in Vault Fleet Sync, bold Orb-violet `?` help icons, Stethoscope Suite Doctor icons, and narrow-sidebar wrapping headers.
+
+- **Dual-Paper Dialectical Pair Composer (`⚖️ Dialectical Pair`):** Side-by-side Paper A vs. Paper B synthesis modal writes a `#constellation-synthesis` `#dialectical-pair` Zotero note with clickable `zotero://open-pdf` page anchors and links both items via bidirectional `dc:relation`.
+- **Compact Single-Row Workspace & Color-Matched Right-Aligned Filter Labels:** Tightened the top brand header, single-flow toolbar, collapsible Atlas banner (`ℹ`), and filter rail with right-aligned `CLUSTERS` (emerald), `DISCOVERY` (amber), and `SLOTS` (sky) labels on the same row as their pills, plus `28×28` top-right corner seals across workspace, modals, and Settings.
+- **Canvas Performance, Bridge Speedup & CI:** Eliminated GPU canvas reallocation per draw, rAF-throttled pan/draw, fixed Snowball Ghost Node hover crash, reduced `detectSwansonBridges` to `O(N²×P)`, unified nowrap `[APORIA ATELIER] [Orb]` headers & Preferences spacing, and added GitHub Actions CI.
+- **Author-Disjoint Lineage Guard, 4-Way Visual Book Parity & Pipeline Cohesion Ribbon (`constellation-core.js`, `visual-book-core.js`, `pipeline-guide-core.js`):** Synced author-overlap verification in `collapseWorkLineages`, `visual-book-core.js`, and live Zotero Pipeline Cohesion telemetry.
+
+
+## [1.5.0] — 2026-12-21
+
+### Added
+- **Gold Manual Annotation-Link Edges & Tag Tree Explorer Handoff (`addon/content/constellation-core.js`, `addon/content/constellation.js`, `addon/content/tag-tree-core.js`):** Synced byte-identical `constellation-core.js` (`"manual-link"` gold edges from cross-PDF annotation links) and `tag-tree-core.js`, added `🔗 Manual (N)` edge filter chip, and added the **`🌳 Tag Tree`** toolbar button launching Zotero Taxonomy Note-Taker's Nested Tag Tree Explorer.
+
+## [1.4.3] — 2026-12-21
+
+### Added
+- **Zotero 8–10 `Zotero.MenuManager` Support (`addon/content/taxonomy-constellation.js`, `addon/locale/en-US/taxonomy-constellation.ftl`, `addon/bootstrap.js`):** Registered Tools, Item, and Collection menus via `Zotero.MenuManager.registerMenu()` first with clean XUL fallback for Zotero 7 and full `unregisterMenu()` cleanup on shutdown.
+- **Configurable Concept Cap (`addon/content/constellation-core.js`):** Synced byte-identical `opts.maxConcepts` (`50..600`, default `250`) with `obsidian-taxonomy-constellation` `1.11.2`.
+
+## [1.4.2] — 2026-12-21
+
+### Fixed
+- **Safe Aporia Atelier Pill Rendering (`addon/content/constellation.js`):** Replaced string interpolation with safe `appendChild` DOM mounting for the Aporia Atelier header pill.
+
+## [1.4.1] — 2026-12-21
+
+### Added
+- **Aporia Atelier Suite Branding (`addon/content/constellation.{css,js}`, `addon/content/preferences.xhtml`, `docs/aporia-atelier.svg`):** Unified the Aporia Atelier emblem and suite mark across the Constellation window and Preferences pane.
+
+## [1.4.0] — 2026-12-20
+
+### Added
+- **Wave 9 UI Parity (`addon/content/constellation.js`, `addon/content/taxonomy-constellation.js`, `addon/content/constellation.css`):**
+  - **Playable Paradigm-Shift Timeline (`▶`/`⏸`):** Added animated chronological year playback beside `#tct-year-input` plus **`📅 Paradigm-Shift Timeline (.svg)`** export in the Export modal.
+  - **Toulmin & Stance Map:** Added collapsible **`⚖️ Toulmin & Stance Map`** overview card with Claim/Warrant/Rebuttal/Gap counts, interactive stance edge-filter pills (`All Edges`, `Supporting`, `Contrasting`, `Methods`, `Gap`, `Swanson`), and stance pills on Dual-Quote edge inspector headers.
+  - **Citation Snowballing & Ghost Nodes:** Added **`❄️ Snowball`** toolbar button opening a modal with offline **Demo Preview**, strictly opt-in bare-DOI OpenAlex lookup (`Zotero.HTTP.request` only on click), clickable dashed cyan **Ghost Nodes** on the canvas, and **`📋 Export PRISMA TARCiS Log (.md)`**.
 
 ## [1.3.0] — 2026-12-20
 
@@ -10,7 +52,7 @@ All notable changes to **Taxonomy Constellation for Zotero 7+** (`zotero-taxonom
 - **Synced Canonical Cores:** Updated `constellation-core.js` (2-way `cmp -s` with Obsidian Constellation `1.7.0`: ZotFlow `raw.data` unwrap, `[!tnt-1..9]` `lineStart`, `buildFrontmatterHydrationMap`, Reviewer #2 Metric #7) and `visual-book-core.js` (3-way `cmp -s` with Triage).
 
 ### Changed
-- Standardized user-facing Layer 2 companion labels from `"Taxonomy PDF Triage"` to **`Taxonomy Triage`** (preserving `zotero-taxonomy-triage@asstrole` and `tpt-*` prefs).
+- Standardized remaining user-facing Layer 2 companion labels to canonical **`Taxonomy Triage`** (preserving `zotero-taxonomy-triage@asstrole` and `tpt-*` prefs).
 
 ## [1.2.3] — 2026-12-19
 - Unified 76×46 Bento SVG branding logo and add-on icon.
@@ -82,10 +124,10 @@ All notable changes to **Taxonomy Constellation for Zotero 7+** (`zotero-taxonom
 
 ### Added
 - **Byte-Identical Shared Pure-JS Cores:**
-  - Ships canonical `addon/content/constellation-core.js` (2-way `cmp -s` byte-identical with `Asstrole/obsidian-taxonomy-constellation`) and `addon/content/visual-book-core.js` (4-way `cmp -s` byte-identical across Obsidian Triage, Zotero Triage, Obsidian Constellation, and Zotero Constellation).
+  - Ships canonical `addon/content/constellation-core.js` (2-way `cmp -s` byte-identical with `obsidian-taxonomy-constellation`) and `addon/content/visual-book-core.js` (4-way `cmp -s` byte-identical across Obsidian Triage, Zotero Triage, Obsidian Constellation, and Zotero Constellation).
 - **Native In-Memory Zotero 7+ Corpus Harvester (`addon/content/zotero-harvester.js`):**
   - Zero-HTTP in-process harvesting of **Selected Items**, **Collections** (with optional recursive subcollections toggle), **Saved Searches**, and **Active Library Subsets**.
-  - Extracts native Zotero PDF annotations (exact hex colors, verbatim text, comments, page labels, sort indices, bounding rects, `[AI]` vs. manual provenance, Personal & Group library `zotero://open-pdf/...` deep links), child HTML notes (Taxonomy Note-Taker spans, Taxonomy PDF Triage `#ai-summary` notes, standalone coded notes), Better BibTeX citekeys, DOIs, creators, and `dc:relation` item links.
+  - Extracts native Zotero PDF annotations (exact hex colors, verbatim text, comments, page labels, sort indices, bounding rects, `[AI]` vs. manual provenance, Personal & Group library `zotero://open-pdf/...` deep links), child HTML notes (Taxonomy Note-Taker spans, Taxonomy Triage `#ai-summary` notes, standalone coded notes), Better BibTeX citekeys, DOIs, creators, and `dc:relation` item links.
 - **Stay-Open Eye-Safe OLED `#05070a` Interactive Workspace (`addon/content/constellation.{xhtml,css,js}`):**
   - Default Eye-Safe OLED Near-Black `#05070a` canvas (with zero white flash) + Archival Light toggle.
   - **Dual-Track + Unified Epistemic Switcher:** `🎯 Track A` (Objective-Guided) ↔ `🔭 Track B: Epoché` (Objective-Free Blind Spots) ↔ `🌌 Unified`.
@@ -100,7 +142,7 @@ All notable changes to **Taxonomy Constellation for Zotero 7+** (`zotero-taxonom
   - **Standalone Interactive OLED `#05070a` Advisor Brief (`.html`)** (zero external CDNs, Dark/Light/Print).
   - **Zotero Standalone Synthesis Report Note** saved into configurable `🌌 Constellation Reports` collection with clickable `zotero://open-pdf/...` deep links.
   - **Corpus Evidence Matrix (`.csv`)**, **Literature Synthesis Scaffold (`.md`)**, **Full Synthesis Report (`.md`)**, and **Hybrid Obsidian Excalidraw Mural (`.excalidraw.md`)**.
-- **Day-1 Researcher Suite Integration & Standalone Fallbacks:**
+- **Day-1 Aporia Atelier Integration & Standalone Fallbacks:**
   - Registers cleanly with `Zotero.ResearcherSuiteRegistry` (Layer 3) and integrates with `zotero-taxonomy-triage`'s **Command Center (`v1.13.0+`)** to inherit live 9-slot palettes, armed Track A Research Objectives (`enabledInConstellation !== false`), Atelier unlock state, Studio Focus Chime, and BYOK/local Ollama LLM credentials — while operating 100% standalone when Note-Taker or PDF Triage are not installed.
 - **Preferences Pane (`addon/content/preferences.{xhtml,js}`):**
   - Unified Suite Health Strip (`Note-Taker · PDF Triage · Constellation`), Palette Sync/Inheritance controls, Mural & Atelier toggles, Studio Focus Chime preview, LLM Provider inheritance vs. custom override, Standalone Research Objectives importer, and 1-click **`🧪 Try 60-Second Demo Corpus`**.

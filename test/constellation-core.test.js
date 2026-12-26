@@ -1012,3 +1012,24 @@ test("1.3.0: harvestZotFlowRecords unwraps nested raw.data, [!tnt-*] lineStart a
   const m7 = rev2.metrics.find((m) => m.id === "integrity-risk");
   assert.ok(m7 && m7.severity === "fatal");
 });
+
+test("detectManualAnnotationLinkEdges harvests bidirectional cross-PDF links as deduplicated gold edges", () => {
+  assert.ok(Core.EDGE_VISUAL_GRAMMAR["manual-link"]);
+  const linkToB = "[Link: Contrasts → Jones 2024 p. 8](zotero://open-pdf/library/items/PDFBBB22?page=8&annotation=ANNBBB22)";
+  const linkToA = "[Link: Contrasts → Smith 2023 p. 3](zotero://open-pdf/library/items/PDFAAA11?page=3&annotation=ANNAAA11)";
+  const corpus2 = {
+    sources: [
+      { sourceId: "S_A", title: "Smith", year: 2023, zotero: { pdfAttachmentKeys: ["PDFAAA11"] } },
+      { sourceId: "S_B", title: "Jones", year: 2024, zotero: { pdfAttachmentKeys: ["PDFBBB22"] } },
+    ],
+    atoms: [
+      { atomId: "atm_1", sourceId: "S_A", slotNum: "4", verbatimQuote: "First empirical finding.", comment: linkToB, locator: { zoteroAnnotationKey: "ANNAAA11", zoteroAttachmentKey: "PDFAAA11" } },
+      { atomId: "atm_2", sourceId: "S_B", slotNum: "4", verbatimQuote: "Contrasting empirical finding.", comment: linkToA, locator: { zoteroAnnotationKey: "ANNBBB22", zoteroAttachmentKey: "PDFBBB22" } },
+    ],
+  };
+  const edges = Core.detectManualAnnotationLinkEdges(corpus2);
+  assert.equal(edges.length, 1);
+  assert.equal(edges[0].kind, "manual-link");
+  assert.equal(edges[0].score, 0.99);
+  assert.equal(edges[0].stance, "contrasting");
+});

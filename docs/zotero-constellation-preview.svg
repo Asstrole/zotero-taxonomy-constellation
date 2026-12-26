@@ -19,7 +19,7 @@
   <rect x="0" y="0" width="1120" height="430" rx="16" fill="url(#bgGrad)" stroke="#243047" stroke-width="1.5"/>
 
   <!-- Header Strip -->
-  <text x="28" y="38" fill="#F1F5F9" font-family="Inter,DejaVu Sans,sans-serif" font-size="18" font-weight="700">Taxonomy Constellation for Zotero 7+ (Layer 3)</text>
+  <text x="28" y="38" fill="#F1F5F9" font-family="Inter,DejaVu Sans,sans-serif" font-size="18" font-weight="700">Taxonomy Constellation for Zotero 7–10 (Layer 3)</text>
   <text x="28" y="58" fill="#8C98AD" font-family="Inter,DejaVu Sans,sans-serif" font-size="12">100% Offline Cross-Corpus Epistemic Synthesis · Native In-Memory Zotero Harvester · Eye-Safe OLED #05070A Workspace</text>
 
   <!-- True-Color 9-Slot Palette Pills -->
@@ -37,9 +37,9 @@
     <text x="198" y="19" fill="#CBD5E1" font-family="Inter,DejaVu Sans,sans-serif" font-size="11" font-weight="600">9 True-Color Semantic Slots</text>
   </g>
 
-  <!-- Column 1: Native Zotero 7 Harvester -->
+  <!-- Column 1: Native Zotero 7–10 Harvester -->
   <rect x="28" y="82" width="236" height="316" rx="12" fill="#0C1018" stroke="#243047" stroke-width="1.2"/>
-  <text x="44" y="108" fill="#38BDF8" font-family="Inter,DejaVu Sans,sans-serif" font-size="12.5" font-weight="700">1. NATIVE ZOTERO 7 HARVEST</text>
+  <text x="44" y="108" fill="#38BDF8" font-family="Inter,DejaVu Sans,sans-serif" font-size="11.5" font-weight="700">1. NATIVE ZOTERO 7–10 HARVEST</text>
   <text x="44" y="125" fill="#8C98AD" font-family="Inter,DejaVu Sans,sans-serif" font-size="11">In-memory XPCOM (zero HTTP)</text>
 
   <rect x="44" y="140" width="204" height="54" rx="8" fill="#111724" stroke="#243047" stroke-width="1"/>

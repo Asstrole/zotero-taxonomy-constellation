@@ -10,8 +10,20 @@ window.TaxonomyConstellationUI = (function () {
   let api = null;
   let Core = null;
 
+  function detectInitialConstellationTheme() {
+    try {
+      if (typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.detectTheme === "function" && typeof document !== "undefined") {
+        return AporiaPipelineGuideZotero.detectTheme(document);
+      }
+      if (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) {
+        return "light";
+      }
+    } catch (_) {}
+    return "dark";
+  }
+
   const state = {
-    theme: "dark", // OLED #05070a default
+    theme: detectInitialConstellationTheme(), // respects Zotero theme, OLED #05070a dark default
     mode: "unified", // "objective" | "epoche" | "unified"
     uvPinned: false,
     uvShiftHeld: false,
@@ -33,8 +45,15 @@ window.TaxonomyConstellationUI = (function () {
     searchQuery: "",
     yearBounds: [2015, 2026],
     yearMax: 2026,
+    stanceFilter: "all", // "all" | "supporting" | "contrasting" | "methodological-reuse" | "gap-resolution" | "swanson-bridge"
+    timelinePlaying: false,
+    timelineTimer: null,
+    ghostNodes: [],
+    snowballResult: null,
+    selectedGhostId: null,
     edgeFilters: {
       swanson: true,
+      manual: true,
       gap: true,
       friction: true,
       drift: true,
@@ -58,6 +77,7 @@ window.TaxonomyConstellationUI = (function () {
   };
 
   let rootEl = null;
+  let brandLogoHostEl = null;
   let brandPillEl = null;
   let bannerSvgHostEl = null;
   let headerEl = null;
@@ -81,6 +101,7 @@ window.TaxonomyConstellationUI = (function () {
   let edgePillsEl = null;
   let yearLabelEl = null;
   let yearInputEl = null;
+  let playTimelineBtn = null;
   let searchInputEl = null;
   let stageEl = null;
   let canvasEl = null;
@@ -162,15 +183,131 @@ window.TaxonomyConstellationUI = (function () {
     modalEl = null;
   }
 
+  function stripLeadingEmoji(rawTitle) {
+    return String(rawTitle || "")
+      .replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F\u200D]+\s*/u, "")
+      .trim();
+  }
+
+  function renderConstellationLogoBentoSVG(theme, w = 56, hPx = 34) {
+    const isLight = theme === "light";
+    const bg = isLight ? "#f8fafc" : "#0b101b";
+    const stroke = isLight ? "#cbd5e1" : "#24324a";
+    const cell = isLight ? "#ffffff" : "#111827";
+    const edge = isLight ? "#64748b" : "#94a3b8";
+    const gid = `tct-logo-hub-${isLight ? "light" : "dark"}-${w}`;
+    return [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="${w}" height="${hPx}" role="img" aria-label="Taxonomy Constellation logo">`,
+      `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#818cf8"/><stop offset="1" stop-color="#4338ca"/></linearGradient></defs>`,
+      `<rect x="0.5" y="0.5" width="75" height="45" rx="10" fill="${bg}" stroke="${stroke}" stroke-width="1"/>`,
+      `<rect x="5" y="5" width="28" height="36" rx="7" fill="url(#${gid})"/>`,
+      `<line x1="12.5" y1="28" x2="19" y2="14" stroke="#ffffff" stroke-width="1.35" stroke-opacity="0.72"/>`,
+      `<line x1="19" y1="14" x2="26" y2="23.5" stroke="#ffffff" stroke-width="1.35" stroke-opacity="0.72"/>`,
+      `<line x1="12.5" y1="28" x2="26" y2="23.5" stroke="#ffffff" stroke-width="1.2" stroke-opacity="0.48" stroke-dasharray="2.2 1.6"/>`,
+      `<line x1="12.5" y1="28" x2="20" y2="32.5" stroke="#ffffff" stroke-width="1.2" stroke-opacity="0.6"/>`,
+      `<line x1="20" y1="32.5" x2="26" y2="23.5" stroke="#ffffff" stroke-width="1.2" stroke-opacity="0.6"/>`,
+      `<circle cx="19" cy="14" r="2.7" fill="#ffffff"/>`,
+      `<circle cx="12.5" cy="28" r="2.2" fill="#ffffff" opacity="0.9"/>`,
+      `<circle cx="26" cy="23.5" r="2.4" fill="#ffffff" opacity="0.95"/>`,
+      `<circle cx="20" cy="32.5" r="1.8" fill="#ffffff" opacity="0.8"/>`,
+      `<path d="M33 17 C36.5 17 36.5 14 40 14 M33 29 C36.5 29 36.5 34.5 40 34.5" fill="none" stroke="#818cf8" stroke-width="1.25" stroke-linecap="round" opacity="0.82"/>`,
+      `<circle cx="36.2" cy="23" r="1.4" fill="#818cf8"/>`,
+      `<rect x="40" y="5" width="31" height="20" rx="4.5" fill="${cell}" stroke="#818cf8" stroke-opacity="0.55"/>`,
+      `<line x1="47.5" y1="12" x2="56" y2="18.5" stroke="${edge}" stroke-width="1" stroke-opacity="0.65"/>`,
+      `<line x1="56" y1="18.5" x2="64" y2="11" stroke="${edge}" stroke-width="1" stroke-opacity="0.65"/>`,
+      `<line x1="47.5" y1="12" x2="64" y2="11" stroke="#818cf8" stroke-width="0.9" stroke-opacity="0.55"/>`,
+      `<circle cx="47.5" cy="12" r="2.5" fill="#818cf8"/>`,
+      `<circle cx="56" cy="18.5" r="2.7" fill="#38bdf8"/>`,
+      `<circle cx="64" cy="11" r="2.3" fill="#34d399"/>`,
+      `<rect x="40" y="28" width="31" height="13" rx="4.5" fill="${cell}" stroke="#38bdf8" stroke-opacity="0.5"/>`,
+      `<line x1="47.5" y1="34.5" x2="63.5" y2="34.5" stroke="${edge}" stroke-width="1.2" stroke-dasharray="2 1.6" stroke-opacity="0.8"/>`,
+      `<circle cx="47.5" cy="34.5" r="2.6" fill="#818cf8"/>`,
+      `<circle cx="55.5" cy="34.5" r="2.9" fill="#fbbf24"/>`,
+      `<circle cx="63.5" cy="34.5" r="2.6" fill="#34d399"/>`,
+      `</svg>`,
+    ].join("");
+  }
+
+  function mountConstellationLogoBento(host, theme, w = 56, hPx = 34) {
+    if (!host) return;
+    clearEl(host);
+    if (typeof DOMParser === "function") {
+      try {
+        const parsed = new DOMParser().parseFromString(renderConstellationLogoBentoSVG(theme, w, hPx), "image/svg+xml");
+        const svgRoot = parsed && parsed.documentElement;
+        if (svgRoot && svgRoot.nodeName && svgRoot.nodeName.toLowerCase() === "svg") {
+          host.appendChild(document.importNode(svgRoot, true));
+          return;
+        }
+      } catch (_) {}
+    }
+    host.appendChild(
+      h("img", {
+        src: "chrome://taxonomy-constellation/content/icons/logo-bento.svg",
+        width: String(w),
+        height: String(hPx),
+        alt: "Taxonomy Constellation",
+      })
+    );
+  }
+
   function openModal(title, builderFn) {
     closeModal();
     const backdrop = h("div", { cls: "tct-modal-backdrop" });
     const card = h("div", { cls: "tct-modal-card" });
     const head = h("div", { cls: "tct-modal-head" });
-    head.appendChild(h("h3", {}, title));
+    const headLeft = h("div", { cls: "tct-row" });
+    const modalLogoHost = h("span", { cls: "tct-logo-graphic", style: { width: "54px", height: "33px" } });
+    mountConstellationLogoBento(modalLogoHost, state.theme, 54, 33);
+    headLeft.appendChild(modalLogoHost);
+    headLeft.appendChild(h("h3", {}, stripLeadingEmoji(title) || "Taxonomy Constellation"));
+    head.appendChild(headLeft);
+
+    const headRight = h("div", { cls: "tct-row" });
+    if (typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.createBetaBadge === "function") {
+      headRight.appendChild(
+        AporiaPipelineGuideZotero.createBetaBadge(document, {
+          stageId: "l3",
+          sourcePluginId: "zotero-taxonomy-constellation@asstrole",
+          sourcePluginName: stripLeadingEmoji(title) || "Taxonomy Constellation",
+        })
+      );
+    }
+    if (typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.createDoctorIconButton === "function") {
+      headRight.appendChild(
+        AporiaPipelineGuideZotero.createDoctorIconButton(document, {
+          compact: true,
+          stageId: "l3",
+          sourcePluginId: "zotero-taxonomy-constellation@asstrole",
+          sourcePluginName: stripLeadingEmoji(title) || "Taxonomy Constellation",
+        })
+      );
+    }
+    const openCcOrGuide = () => {
+      closeModal();
+      if (api && typeof api.openCommandCenter === "function") api.openCommandCenter("objectives", window);
+    };
+
+    const aaSeal = h("button", {
+      type: "button",
+      cls: "tct-aa-corner-seal",
+      title: "Aporia Atelier · Click to open Command Center or Guide",
+    });
+    aaSeal.appendChild(
+      h("img", {
+        src: "chrome://taxonomy-constellation/content/icons/aporia-atelier.svg",
+        width: "22",
+        height: "22",
+        alt: "",
+      })
+    );
+    aaSeal.addEventListener("click", openCcOrGuide);
+    headRight.appendChild(aaSeal);
+
     const closeBtn = h("button", { cls: "tct-btn is-sm", type: "button" }, "× Close");
     closeBtn.addEventListener("click", closeModal);
-    head.appendChild(closeBtn);
+    headRight.appendChild(closeBtn);
+    head.appendChild(headRight);
     card.appendChild(head);
     builderFn(card);
     backdrop.appendChild(card);
@@ -200,7 +337,7 @@ window.TaxonomyConstellationUI = (function () {
           fontFamily: "system-ui, sans-serif",
         },
       });
-      wrap.appendChild(h("h2", { style: { margin: "0 0 10px 0", fontSize: "17px" } }, `🌌 ${title}`));
+      wrap.appendChild(h("h2", { style: { margin: "0 0 10px 0", fontSize: "17px" } }, String(title || "")));
       wrap.appendChild(
         h(
           "p",
@@ -235,9 +372,35 @@ window.TaxonomyConstellationUI = (function () {
         return;
       }
 
-      state.theme = String(api.getPref("canvas.theme", "dark") || "dark") === "light" ? "light" : "dark";
+      const rawThemePref = String(api.getPref("canvas.theme", "auto") || "auto");
+      const zScheme = fallbackZotero?.Prefs?.get?.("colorScheme");
+      const liveTheme =
+        zScheme === 1 || zScheme === "1" || zScheme === "light"
+          ? "light"
+          : zScheme === 2 || zScheme === "2" || zScheme === "dark"
+          ? "dark"
+          : detectInitialConstellationTheme();
+      state.theme =
+        rawThemePref === "user:light"
+          ? "light"
+          : rawThemePref === "user:dark"
+          ? "dark"
+          : liveTheme;
       state.recursive = api.getPref("recursiveSubcollections", true) !== false;
       applyTheme(state.theme);
+      try {
+        if (window.matchMedia) {
+          const mq = window.matchMedia("(prefers-color-scheme: light)");
+          const onMq = () => {
+            if (!state._userToggledTheme) {
+              state.theme = detectInitialConstellationTheme();
+              applyTheme(state.theme);
+              renderAll();
+            }
+          };
+          if (typeof mq.addEventListener === "function") mq.addEventListener("change", onMq);
+        }
+      } catch (_) {}
 
       buildShell();
       populateScopePicker();
@@ -269,7 +432,20 @@ window.TaxonomyConstellationUI = (function () {
     }
   }
 
+  function stopTimelinePlayback() {
+    if (state.timelineTimer) {
+      window.clearInterval(state.timelineTimer);
+      state.timelineTimer = null;
+    }
+    state.timelinePlaying = false;
+    if (playTimelineBtn) {
+      playTimelineBtn.textContent = "▶";
+      playTimelineBtn.classList.remove("is-active");
+    }
+  }
+
   function cleanup() {
+    stopTimelinePlayback();
     try {
       if (typeof unsubSuite === "function") unsubSuite();
     } catch (_) {}
@@ -313,12 +489,14 @@ window.TaxonomyConstellationUI = (function () {
     if (rootEl) rootEl.setAttribute("data-theme", state.theme);
     const winEl = document.documentElement;
     if (winEl) {
+      winEl.setAttribute("data-theme", state.theme);
       winEl.style.background = state.theme === "dark" ? "#05070a" : "#f7f6f1";
       winEl.style.colorScheme = state.theme;
     }
     if (themeBtn) {
       themeBtn.textContent = state.theme === "dark" ? "☀️ Light" : "🌙 OLED Dark";
     }
+    mountConstellationLogoBento(brandLogoHostEl, state.theme, 56, 34);
     renderBentoBannerGraphic();
     api?.setPref?.("canvas.theme", state.theme);
   }
@@ -402,33 +580,114 @@ window.TaxonomyConstellationUI = (function () {
   function buildShell() {
     clearEl(rootEl);
 
-    // 0. Suite-Unified Brand + Action Header (cursor-aligned swap with Researcher Suite Command Center)
+    // 0. Suite-Unified Brand + Action Header (cursor-aligned swap with Aporia Atelier Command Center)
+    const pgz = typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null;
+    if (pgz && typeof pgz.recordZoteroWorkspaceNav === "function") {
+      pgz.recordZoteroWorkspaceNav(document, "constellation", () => {
+        if (api && typeof api.openConstellationWindow === "function") api.openConstellationWindow({ parentWin: window });
+      });
+    }
+    if (pgz && typeof pgz.bindF4DoctorShortcut === "function") {
+      pgz.bindF4DoctorShortcut(document, {
+        stageId: "l3",
+        sourcePluginId: "zotero-taxonomy-constellation@asstrole",
+        sourcePluginName: "Taxonomy Constellation (Zotero)",
+      });
+    }
+
     const brandBar = h("div", { cls: "tct-brand-bar" });
     const brandTop = h("div", { cls: "tct-brand-top" });
-    const brandLeft = h("div", { cls: "tct-brand-left" });
-    brandLeft.appendChild(
+    const brandLeft = h("div", { cls: "tct-brand-left aa-uhead is-workspace" });
+    brandLeft.setAttribute("data-aa-tone", "constellation");
+    brandLogoHostEl = h("span", { cls: "tct-logo-graphic aa-uhead-bento" });
+    mountConstellationLogoBento(brandLogoHostEl, state.theme, 76, 46);
+    brandLeft.appendChild(brandLogoHostEl);
+    const titleEl = h("h2", { cls: "tct-brand-title aa-zws-title aa-uhead-title" }, "Taxonomy Constellation");
+    brandLeft.appendChild(titleEl);
+    if (pgz && typeof pgz.stackWorkspaceTitleAndStagePill === "function") {
+      pgz.stackWorkspaceTitleAndStagePill(document, titleEl, "l3", {
+        tone: "constellation",
+        selfTarget: "taxonomy-constellation",
+        showWorkspaceRow: true,
+      });
+    } else if (pgz && typeof pgz.appendStagePill === "function") {
+      pgz.appendStagePill(document, brandLeft, "l3");
+    }
+    brandTop.appendChild(brandLeft);
+
+    const brandRight = h("div", { cls: "tct-brand-right" });
+    brandPillEl = h("span", { cls: "tct-brand-pill" }, "Loading corpus…");
+    brandRight.appendChild(brandPillEl);
+    const sparkleBtn = h("button", { id: "tct-sparkle-btn", cls: "tct-btn is-sm", type: "button", title: "Atelier Studio (rapid-click 5× or press Alt+Shift+E to unlock 4 Collector Mural Themes)" }, "✨");
+    sparkleBtn.addEventListener("click", recordSparkleTap);
+    brandRight.appendChild(sparkleBtn);
+
+    themeBtn = h("button", { id: "tct-theme-btn", cls: "tct-btn is-sm", type: "button", title: "Toggle OLED Near-Black (#05070a) and Light Paper Canvas" }, state.theme === "dark" ? "☀️ Light" : "🌙 OLED Dark");
+    themeBtn.addEventListener("click", () => {
+      applyTheme(state.theme === "dark" ? "light" : "dark");
+      drawCanvas();
+    });
+    brandRight.appendChild(themeBtn);
+
+    const atlasToggleBtn = h("button", { cls: "tct-btn is-sm", type: "button", title: "Toggle Constellation Atlas overview banner" }, "ℹ");
+    brandRight.appendChild(atlasToggleBtn);
+
+    if (pgz && typeof pgz.createBetaBadge === "function") {
+      brandRight.appendChild(pgz.createBetaBadge(document, {
+        stageId: "l3",
+        sourcePluginId: "zotero-taxonomy-constellation@asstrole",
+        sourcePluginName: "Taxonomy Constellation (Zotero)",
+      }));
+    }
+    if (pgz && typeof pgz.createDoctorIconButton === "function") {
+      brandRight.appendChild(pgz.createDoctorIconButton(document, {
+        compact: true,
+        stageId: "l3",
+        sourcePluginId: "zotero-taxonomy-constellation@asstrole",
+        sourcePluginName: "Taxonomy Constellation (Zotero)",
+      }));
+    }
+    const guideBtn = (pgz && pgz.createGuideIconButton)
+      ? pgz.createGuideIconButton(document, {
+          id: "tct-guide-btn",
+          title: "Open 60-Second How to Read Your Constellation Guide",
+          onClick: openConstellationGuideModal,
+        })
+      : h("button", { id: "tct-guide-btn", cls: "aa-guide-icon-btn", type: "button", title: "Open 60-Second How to Read Your Constellation Guide" }, "?");
+    if (!pgz || !pgz.createGuideIconButton) {
+      guideBtn.addEventListener("click", openConstellationGuideModal);
+    }
+    brandRight.appendChild(guideBtn);
+
+    const openTopCc = () => {
+      if (api && typeof api.openCommandCenter === "function") api.openCommandCenter("objectives", window);
+      else openConstellationGuideModal();
+    };
+    const aaTopSeal = h("button", {
+      type: "button",
+      cls: "tct-aa-corner-seal",
+      title: "Aporia Atelier · Scholarly Research Suite — Click to open Command Center or Guide",
+    });
+    aaTopSeal.appendChild(
       h("img", {
-        src: "chrome://taxonomy-constellation/content/icons/logo-bento.svg",
-        width: "61",
-        height: "37",
+        src: "chrome://taxonomy-constellation/content/icons/aporia-atelier.svg",
+        width: "22",
+        height: "22",
         alt: "",
-        cls: "tct-logo-graphic",
       })
     );
-    brandLeft.appendChild(h("h2", { cls: "tct-brand-title" }, "Taxonomy Constellation"));
-    brandPillEl = h("span", { cls: "tct-brand-pill" }, "Loading corpus…");
-    brandLeft.appendChild(brandPillEl);
-    brandTop.appendChild(brandLeft);
-    brandTop.appendChild(h("span", { cls: "tct-brand-sub" }, "Cross-Corpus Epistemic Synthesis"));
+    aaTopSeal.addEventListener("click", openTopCc);
+    brandRight.appendChild(aaTopSeal);
+    brandTop.appendChild(brandRight);
     brandBar.appendChild(brandTop);
 
-    // 1. Primary Action Bar — 🎛️ Command Center sits first left-aligned to swap in-place with Command Center's 🌌 Constellation button
+    // 1. Primary Action Bar — single flowing row
     headerEl = h("div", { cls: "tct-header" });
-    const leftGrp = h("div", { cls: "tct-row" });
+    const leftGrp = headerEl;
 
     const ccBtn = h(
       "button",
-      { id: "tct-cc-btn", cls: "tct-btn tct-btn-cc-swap", type: "button", title: "Open Zotero Researcher Suite Command Center (cursor-aligned swap)" },
+      { id: "tct-cc-btn", cls: "tct-btn tct-btn-cc-swap", type: "button", title: "Open Zotero Aporia Atelier Command Center (cursor-aligned swap)" },
       "🎛️ Command Center"
     );
     ccBtn.addEventListener("click", () => api.openCommandCenter("objectives", window));
@@ -515,7 +774,7 @@ window.TaxonomyConstellationUI = (function () {
     seg.appendChild(btnUnified);
     leftGrp.appendChild(seg);
 
-    uvBtn = h("button", { id: "tct-uv-btn", cls: "tct-btn", type: "button", title: "UV Blacklight (or hold Shift): dims routine citations so Swanson bridges, Gap→Finding arcs & Friction glow" }, "🔦 UV Blacklight");
+    uvBtn = h("button", { id: "tct-uv-btn", cls: "tct-btn", type: "button", title: "UV Blacklight (or hold Shift): dims routine citations so Swanson bridges, Gap→Finding arcs & Friction glow" }, "🔦 UV");
     uvBtn.addEventListener("click", () => {
       state.uvPinned = !state.uvPinned;
       updateUvUi();
@@ -523,15 +782,86 @@ window.TaxonomyConstellationUI = (function () {
     });
     leftGrp.appendChild(uvBtn);
 
-    headerEl.appendChild(leftGrp);
-
-    const rightGrp = h("div", { cls: "tct-row" });
+    const rightGrp = headerEl;
 
     const diceBtn = h("button", { id: "tct-dice-btn", cls: "tct-btn", type: "button", title: "Serendipity Dice: forced cross-cluster collision with 1-click Zotero hypothesis note logging" }, "🎲 Serendipity Dice");
     diceBtn.addEventListener("click", triggerSerendipityDice);
     rightGrp.appendChild(diceBtn);
 
-    const rev2Btn = h("button", { id: "tct-rev2-btn", cls: "tct-btn", type: "button", title: "Reviewer #2: deterministic 6-metric audit + optional hostile referee AI Q&A" }, "🦉 Reviewer #2");
+    const dialBtn = h("button", { id: "tct-dialectical-btn", cls: "tct-btn", type: "button", title: "Compose a Dual-Paper Dialectical Pair synthesis note with bidirectional Zotero dc:relation & Gold manual-link" }, "⚖️ Dialectical Pair");
+    dialBtn.addEventListener("click", openDialecticalPairModal);
+    rightGrp.appendChild(dialBtn);
+
+    const snowBtn = h("button", { id: "tct-snowball-btn", cls: "tct-btn", type: "button", title: "OpenAlex citation snowballing, Missing Pillars, Ghost Nodes & PRISMA 2020 TARCiS log (offline Demo Preview or opt-in bare DOI)" }, "❄️ Snowball");
+    snowBtn.addEventListener("click", openSnowballModal);
+    rightGrp.appendChild(snowBtn);
+
+    const tagTreeBtn = h("button", { id: "tct-tagtree-btn", cls: "tct-btn", type: "button", title: "Open Nested Tag Tree Explorer to filter parent/child tags across your corpus" }, "🌳 Tag Tree");
+    tagTreeBtn.addEventListener("click", () => {
+      try {
+        const z = getZotero();
+        const openTT = z && z.TaxonomyNotetaker && z.TaxonomyNotetaker.api && z.TaxonomyNotetaker.api.openTagTreeWindow;
+        if (typeof openTT === "function") {
+          openTT(window);
+          return;
+        }
+      } catch (_) {}
+      // Standalone Tag Hierarchy fallback when Taxonomy Note-Taker is not installed (B2-W1-QL-04)
+      openModal("🌳 Corpus Nested Tag Hierarchy", (card) => {
+        const sources = (state.corpus && Array.isArray(state.corpus.sources)) ? state.corpus.sources : [];
+        const tagMap = new Map();
+        for (const s of sources) {
+          for (const rawTag of (s && Array.isArray(s.tags) ? s.tags : [])) {
+            const clean = String(rawTag || "").replace(/^#/, "").trim();
+            if (!clean) continue;
+            const parts = clean.split(/\/|::/).map((p) => p.trim()).filter(Boolean);
+            let cur = "";
+            for (const p of parts) {
+              cur = cur ? `${cur}/${p}` : p;
+              if (!tagMap.has(cur)) tagMap.set(cur, new Set());
+              tagMap.get(cur).add(s.sourceId || s.citekey || s.title);
+            }
+          }
+        }
+        const entries = [...tagMap.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+        card.appendChild(
+          h(
+            "div",
+            { cls: "tct-muted" },
+            entries.length
+              ? `${entries.length} tag branch(es) across ${sources.length} active corpus item(s). Click any branch to filter the Constellation search bar (install Taxonomy Note-Taker for full library subtree renaming).`
+              : "No Zotero tags found on the active corpus items yet."
+          )
+        );
+        const listWrap = h("div", { style: { display: "flex", flexDirection: "column", gap: "4px", maxHeight: "340px", overflowY: "auto", marginTop: "8px" } });
+        for (const [path, srcSet] of entries) {
+          const depth = path.split("/").length - 1;
+          const rowBtn = h(
+            "button",
+            {
+              type: "button",
+              cls: "tct-btn",
+              style: { textAlign: "left", justifyContent: "space-between", display: "flex", marginLeft: `${depth * 14}px` },
+            },
+            `#${path} (${srcSet.size})`
+          );
+          rowBtn.addEventListener("click", () => {
+            if (searchInputEl) {
+              searchInputEl.value = path.split("/").pop() || path;
+              state.searchQuery = String(searchInputEl.value || "").trim().toLowerCase();
+              drawCanvas();
+              if (state.drawerMode === "overview") renderDrawer();
+            }
+            closeModal();
+          });
+          listWrap.appendChild(rowBtn);
+        }
+        card.appendChild(listWrap);
+      });
+    });
+    rightGrp.appendChild(tagTreeBtn);
+
+    const rev2Btn = h("button", { id: "tct-rev2-btn", cls: "tct-btn", type: "button", title: "Devil's Advocate (Reviewer #2): deterministic 7-metric audit + optional hostile referee AI Q&A" }, "🦉 Devil's");
     rev2Btn.addEventListener("click", () => {
       state.drawerMode = "reviewer2";
       renderEdgeTypePills();
@@ -546,17 +876,6 @@ window.TaxonomyConstellationUI = (function () {
     const presetsBtn = h("button", { id: "tct-presets-btn", cls: "tct-btn", type: "button", title: "Browse 5 Curated Discipline Methodology Presets" }, "📚 Presets");
     presetsBtn.addEventListener("click", openDisciplinePresetsModal);
     rightGrp.appendChild(presetsBtn);
-
-    const sparkleBtn = h("button", { id: "tct-sparkle-btn", cls: "tct-btn is-sm", type: "button", title: "Atelier Studio (rapid-click 5× or press Alt+Shift+E to unlock 4 Collector Mural Themes)" }, "✨");
-    sparkleBtn.addEventListener("click", recordSparkleTap);
-    rightGrp.appendChild(sparkleBtn);
-
-    themeBtn = h("button", { id: "tct-theme-btn", cls: "tct-btn is-sm", type: "button", title: "Toggle OLED Near-Black (#05070a) and Light Paper Canvas" }, state.theme === "dark" ? "☀️ Light" : "🌙 OLED Dark");
-    themeBtn.addEventListener("click", () => {
-      applyTheme(state.theme === "dark" ? "light" : "dark");
-      drawCanvas();
-    });
-    rightGrp.appendChild(themeBtn);
 
     const expBtn = h("button", { id: "tct-export-btn", cls: "tct-btn is-primary", type: "button", title: "Export Panoramic SVG/PDF Mural, OLED Advisor Brief, Zotero Note, CSV, Markdown, or Excalidraw" }, "📦 Export…");
     expBtn.addEventListener("click", openExportModal);
@@ -581,12 +900,14 @@ window.TaxonomyConstellationUI = (function () {
     libPillEl = h("span", { id: "tct-lib-pill", cls: "tct-pill is-good", title: "Zotero library permissions for the active scope" }, "👥 Personal RW");
     rightGrp.appendChild(libPillEl);
 
-    headerEl.appendChild(rightGrp);
     brandBar.appendChild(headerEl);
     rootEl.appendChild(brandBar);
 
-    // 1a. Bespoke Suite Bento Banner (matches Command Center Bento page headers)
-    const banner = h("div", { cls: "tct-page-banner" });
+    // 1a. Bespoke Suite Bento Banner (collapsed by default to maximize graph canvas; toggle via ℹ)
+    const banner = h("div", { cls: "tct-page-banner is-collapsed" });
+    atlasToggleBtn.addEventListener("click", () => {
+      banner.classList.toggle("is-collapsed");
+    });
     bannerSvgHostEl = h("div", { cls: "tct-page-banner-graphic" });
     renderBentoBannerGraphic();
     const bannerCopy = h("div", { cls: "tct-page-banner-copy" });
@@ -613,39 +934,64 @@ window.TaxonomyConstellationUI = (function () {
     milestoneBannerEl = h("div", { id: "tct-milestone-banner", cls: "tct-milestone-banner is-hidden" });
     rootEl.appendChild(milestoneBannerEl);
 
-    // 3. Visually Differentiated Filter Rail (Clusters Micro-Bar + Discovery Micro-Bar + Color Slots Micro-Bar)
+    // 3. Visually Differentiated Filter Rail (right-aligned color-matched CLUSTERS / DISCOVERY / SLOTS labels on same row as pills)
     const rail = h("div", { cls: "tct-filter-rail" });
     const row1 = h("div", { cls: "tct-filter-row" });
 
     const clusterSec = h("div", { cls: "tct-filter-section is-clusters" });
-    clusterSec.appendChild(h("span", { cls: "tct-filter-kicker" }, "CLUSTERS"));
     clusterPillsEl = h("div", { id: "tct-cluster-pills", cls: "tct-pills-wrap" });
     clusterSec.appendChild(clusterPillsEl);
+    clusterSec.appendChild(h("span", { cls: "tct-filter-kicker" }, "CLUSTERS"));
 
     const edgeSec = h("div", { cls: "tct-filter-section is-discovery" });
-    edgeSec.appendChild(h("span", { cls: "tct-filter-kicker" }, "DISCOVERY"));
     edgePillsEl = h("div", { id: "tct-edge-pills", cls: "tct-pills-wrap" });
     edgeSec.appendChild(edgePillsEl);
+    edgeSec.appendChild(h("span", { cls: "tct-filter-kicker" }, "DISCOVERY"));
+
+    const slotSec = h("div", { cls: "tct-filter-section is-slots" });
+    slotPillsEl = h("div", { id: "tct-slot-pills", cls: "tct-pills-wrap" });
+    slotSec.appendChild(slotPillsEl);
+    slotSec.appendChild(h("span", { cls: "tct-filter-kicker" }, "SLOTS"));
 
     row1.appendChild(clusterSec);
     row1.appendChild(edgeSec);
-    rail.appendChild(row1);
-
-    const row2 = h("div", { cls: "tct-filter-row" });
-    const slotSec = h("div", { cls: "tct-filter-section is-slots" });
-    slotSec.appendChild(h("span", { cls: "tct-filter-kicker" }, "SLOTS"));
-    slotPillsEl = h("div", { id: "tct-slot-pills", cls: "tct-pills-wrap" });
-    slotSec.appendChild(slotPillsEl);
+    row1.appendChild(slotSec);
 
     const rightControls = h("div", { cls: "tct-row tct-filter-right" });
     const scrub = h("div", { cls: "tct-scrubber-wrap" });
+    playTimelineBtn = h("button", { id: "tct-play-timeline-btn", cls: "tct-chip tct-play-btn", type: "button", title: "Play / pause Paradigm-Shift Timeline year scrubber" }, "▶");
+    playTimelineBtn.addEventListener("click", () => {
+      if (state.timelinePlaying) {
+        stopTimelinePlayback();
+        return;
+      }
+      const years = [...new Set(((state.corpus && state.corpus.sources) || []).map((s) => Number(s.year)).filter((y) => Number.isFinite(y) && y > 1800 && y < 2200))].sort((a, b) => a - b);
+      if (!years.length) return;
+      state.timelinePlaying = true;
+      playTimelineBtn.textContent = "⏸";
+      playTimelineBtn.classList.add("is-active");
+      let idx = 0;
+      const step = () => {
+        if (!state.timelinePlaying) return;
+        const yr = years[idx];
+        state.yearMax = yr;
+        if (yearInputEl) yearInputEl.value = String(yr);
+        if (yearLabelEl) yearLabelEl.textContent = `≤ ${yr}`;
+        drawCanvas();
+        idx = (idx + 1) % years.length;
+      };
+      step();
+      state.timelineTimer = window.setInterval(step, 750);
+    });
     yearLabelEl = h("span", { id: "tct-year-label" }, "Year: All");
     yearInputEl = h("input", { id: "tct-year-input", type: "range", cls: "tct-scrubber-input", title: "Filter papers published on or before selected year" });
     yearInputEl.addEventListener("input", () => {
+      stopTimelinePlayback();
       state.yearMax = Number(yearInputEl.value);
       yearLabelEl.textContent = `≤ ${state.yearMax}`;
       drawCanvas();
     });
+    scrub.appendChild(playTimelineBtn);
     scrub.appendChild(yearLabelEl);
     scrub.appendChild(yearInputEl);
     rightControls.appendChild(scrub);
@@ -657,9 +1003,8 @@ window.TaxonomyConstellationUI = (function () {
       if (state.drawerMode === "overview") renderDrawer();
     });
     rightControls.appendChild(searchInputEl);
-    row2.appendChild(slotSec);
-    row2.appendChild(rightControls);
-    rail.appendChild(row2);
+    row1.appendChild(rightControls);
+    rail.appendChild(row1);
     rootEl.appendChild(rail);
 
     // 4. Split-Pane Body: Interactive Canvas + Dual-Quote Provenance Drawer
@@ -754,6 +1099,36 @@ window.TaxonomyConstellationUI = (function () {
     const searches = api.listSavedSearches() || [];
     for (const s of searches) {
       addEntry(`search:${s.id}`, `🔎 Saved Search: ${s.name}`, { kind: "saved-search", searchID: s.id });
+    }
+    // Async hydration fallback when Zotero 10+ plural APIs return Promises
+    if ((!cols.length && typeof api.listCollectionsAsync === "function") || (!searches.length && typeof api.listSavedSearchesAsync === "function")) {
+      Promise.all([
+        !cols.length && typeof api.listCollectionsAsync === "function" ? api.listCollectionsAsync() : Promise.resolve([]),
+        !searches.length && typeof api.listSavedSearchesAsync === "function" ? api.listSavedSearchesAsync() : Promise.resolve([]),
+      ])
+        .then(([asyncCols, asyncSearches]) => {
+          let appended = false;
+          for (const c of Array.isArray(asyncCols) ? asyncCols : []) {
+            if (!scopeEntries.some((e) => e.id === `col:${c.id}`)) {
+              addEntry(`col:${c.id}`, `📁 Collection: ${c.name}`, { kind: "collection", collectionID: c.id, recursive: state.recursive });
+              appended = true;
+            }
+          }
+          for (const s of Array.isArray(asyncSearches) ? asyncSearches : []) {
+            if (!scopeEntries.some((e) => e.id === `search:${s.id}`)) {
+              addEntry(`search:${s.id}`, `🔎 Saved Search: ${s.name}`, { kind: "saved-search", searchID: s.id });
+              appended = true;
+            }
+          }
+          if (appended) {
+            const match = scopeEntries.find((e) => e.id === (preserveValue || scopeSelectValue));
+            if (match) {
+              scopeSelectValue = match.id;
+              updateScopeTriggerLabel(match.label);
+            }
+          }
+        })
+        .catch(() => {});
     }
 
     const activeId =
@@ -1009,7 +1384,7 @@ window.TaxonomyConstellationUI = (function () {
         type: "button",
         title: isAllOn ? "All clusters visible — click to clear to a blank canvas" : "Click to restore all clusters on canvas",
       },
-      isAllOff ? "All Clusters ○" : "All Clusters"
+      isAllOff ? "All ○" : "All"
     );
     allBtn.addEventListener("click", () => {
       state.selectedClusters = isAllOn ? new Set() : null;
@@ -1019,7 +1394,7 @@ window.TaxonomyConstellationUI = (function () {
     });
     clusterPillsEl.appendChild(allBtn);
 
-    const maxInline = 6;
+    const maxInline = 4;
     const visibleComms = state.clustersExpanded ? comms : comms.slice(0, maxInline);
     visibleComms.forEach((comm, idx) => {
       const cnt = (comm.memberSourceIds || comm.memberIds || []).length;
@@ -1030,7 +1405,9 @@ window.TaxonomyConstellationUI = (function () {
         title: `Click to toggle cluster "${comm.label}" (${cnt} work${cnt === 1 ? "" : "s"})`,
       });
       appendDot(btn, palette[idx % palette.length]);
-      btn.appendChild(document.createTextNode(`${String(comm.label || comm.clusterId).slice(0, 34)} (${cnt})`));
+      const rawLbl = String(comm.label || comm.clusterId);
+      const shortLbl = rawLbl.length > 20 ? `${rawLbl.slice(0, 19)}…` : rawLbl;
+      btn.appendChild(document.createTextNode(`${shortLbl} (${cnt})`));
       btn.addEventListener("click", () => {
         if (state.selectedClusters === null) {
           state.selectedClusters = new Set([comm.clusterId]);
@@ -1067,6 +1444,7 @@ window.TaxonomyConstellationUI = (function () {
     const g = state.offlineGraph;
     const defs = [
       { key: "swanson", hex: "#FFD400", label: `Swanson (${(g.swansonBridges || []).length})` },
+      { key: "manual", hex: "#F59E0B", label: `Manual (${(g.manualLinkEdges || []).length})` },
       { key: "gap", hex: "#E56EEE", label: `Gap→Finding (${(g.gapMatches || []).filter((x) => x.status !== "persistent-open-frontier").length})` },
       { key: "friction", hex: "#F19837", label: `Friction (${(g.frictionCandidates || []).length})` },
       { key: "drift", hex: "#2EA8E5", label: `Drift (${(g.chronologicalDrift?.eras || []).length} eras)` },
@@ -1115,7 +1493,7 @@ window.TaxonomyConstellationUI = (function () {
         type: "button",
         title: isAllOn ? "All color slots visible — click to clear to a blank canvas" : "Click to restore all color slots on canvas",
       },
-      isAllOff ? "All Slots ○" : "All Slots"
+      isAllOff ? "All ○" : "All"
     );
     allBtn.addEventListener("click", () => {
       state.selectedSlots = isAllOn ? new Set() : null;
@@ -1130,12 +1508,12 @@ window.TaxonomyConstellationUI = (function () {
       const cnt = (state.corpus.atoms || []).filter((a) => String(a.slotNum) === numStr).length;
       const isOn = sel === null ? true : sel.has(numStr);
       const btn = h("button", {
-        cls: `tct-chip${sel !== null && isOn ? " is-active" : !isOn ? " is-edge-off" : ""}`,
+        cls: `tct-chip tct-slot-pill${sel !== null && isOn ? " is-active" : !isOn ? " is-edge-off" : ""}`,
         type: "button",
-        title: `Click to toggle Slot ${sl.num} (${sl.hex}): ${sl.label || sl.name}`,
+        title: `Slot ${sl.num} · ${sl.name}: ${sl.label || sl.name} (${cnt}) — Click to toggle`,
       });
       appendDot(btn, sl.hex);
-      btn.appendChild(document.createTextNode(`${sl.name} (${cnt})`));
+      btn.appendChild(document.createTextNode(String(cnt)));
       btn.addEventListener("click", () => {
         if (state.selectedSlots === null) {
           state.selectedSlots = new Set([numStr]);
@@ -1183,8 +1561,13 @@ window.TaxonomyConstellationUI = (function () {
     return (g.discoveryEdges || []).filter((e) => {
       if (state.mode !== "unified" && Array.isArray(e.tracks) && !e.tracks.includes(state.mode)) return false;
       if (e.kind === "swanson-abc" && !state.edgeFilters.swanson) return false;
+      if (e.kind === "manual-link" && !state.edgeFilters.manual) return false;
       if ((e.kind === "gap-resolved" || e.kind === "gap-partial") && !state.edgeFilters.gap) return false;
       if ((e.kind === "contradicts" || e.kind === "friction") && !state.edgeFilters.friction) return false;
+      if (state.stanceFilter && state.stanceFilter !== "all" && typeof Core.classifyEdgeStance === "function") {
+        const st = Core.classifyEdgeStance(e);
+        if (st && st.stance !== state.stanceFilter) return false;
+      }
       return true;
     });
   }
@@ -1239,6 +1622,16 @@ window.TaxonomyConstellationUI = (function () {
     return true;
   }
 
+  let drawRafId = 0;
+  function scheduleDrawCanvas() {
+    if (drawRafId) return;
+    const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (fn) => setTimeout(fn, 16);
+    drawRafId = raf(() => {
+      drawRafId = 0;
+      drawCanvas();
+    });
+  }
+
   function drawCanvas() {
     if (!canvasEl || typeof canvasEl.getContext !== "function" || !state.corpus || !state.layout) return;
     const ctx = canvasEl.getContext("2d");
@@ -1246,8 +1639,15 @@ window.TaxonomyConstellationUI = (function () {
 
     const m = getCanvasMetrics();
     const dpr = window.devicePixelRatio || 1;
-    canvasEl.width = Math.round(m.cssW * dpr);
-    canvasEl.height = Math.round(m.cssH * dpr);
+    const targetW = Math.round(m.cssW * dpr);
+    const targetH = Math.round(m.cssH * dpr);
+    if (canvasEl.width !== targetW || canvasEl.height !== targetH) {
+      canvasEl.width = targetW;
+      canvasEl.height = targetH;
+    } else if (typeof ctx.clearRect === "function") {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, targetW, targetH);
+    }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const isDark = state.theme === "dark";
@@ -1330,7 +1730,7 @@ window.TaxonomyConstellationUI = (function () {
 
       const [x1, y1] = worldToScreen(nA.x, nA.y, m);
       const [x2, y2] = worldToScreen(nB.x, nB.y, m);
-      const lift = e.kind === "swanson-abc" ? -36 : e.kind === "gap-resolved" || e.kind === "gap-partial" ? 28 : e.kind === "contradicts" || e.kind === "friction" ? -22 : 8;
+      const lift = e.kind === "manual-link" ? -42 : e.kind === "swanson-abc" ? -36 : e.kind === "gap-resolved" || e.kind === "gap-partial" ? 28 : e.kind === "contradicts" || e.kind === "friction" ? -22 : 8;
       const cx = (x1 + x2) / 2;
       const cy = (y1 + y2) / 2 + lift * m.scale;
 
@@ -1351,7 +1751,7 @@ window.TaxonomyConstellationUI = (function () {
       }
       ctx.lineWidth = (selected ? gram.width + 1.8 : gram.width) * Math.max(0.8, Math.min(1.4, m.scale));
       ctx.setLineDash(gram.dash || []);
-      if ((uv && e.isInvisible) || e.kind === "swanson-abc" || selected) {
+      if ((uv && e.isInvisible) || e.kind === "swanson-abc" || e.kind === "manual-link" || selected) {
         ctx.shadowColor = gram.color;
         ctx.shadowBlur = uv ? 14 : 7;
       }
@@ -1361,7 +1761,7 @@ window.TaxonomyConstellationUI = (function () {
       ctx.stroke();
       ctx.restore();
 
-      if ((uv && e.isInvisible) || selected || e.kind === "swanson-abc") {
+      if ((uv && e.isInvisible) || selected || e.kind === "swanson-abc" || e.kind === "manual-link") {
         const mx = 0.25 * x1 + 0.5 * cx + 0.25 * x2;
         const my = 0.25 * y1 + 0.5 * cy + 0.25 * y2;
         const pillLabel = e.pivotB ? String(e.pivotB).slice(0, 22) : gram.badge;
@@ -1519,6 +1919,34 @@ window.TaxonomyConstellationUI = (function () {
       ctx.fillText(n.label, sx, sy + rIn + 14);
       ctx.restore();
     }
+
+    // 4. Wave 9 Dashed Cyan Ghost Nodes (Missing Pillar Candidates from Snowballing)
+    const ghosts = Array.isArray(state.ghostNodes) ? state.ghostNodes : [];
+    for (let gi = 0; gi < ghosts.length; gi++) {
+      const gn = ghosts[gi];
+      const [gx, gy] = worldToScreen(gn.x, gn.y, m);
+      const gr = Math.max(14, 18 * Math.max(0.8, m.scale));
+      ctx.save();
+      ctx.beginPath();
+      ctx.setLineDash([4, 4]);
+      ctx.arc(gx, gy, gr, 0, Math.PI * 2);
+      ctx.fillStyle = isDark ? "rgba(34, 211, 238, 0.12)" : "rgba(8, 145, 178, 0.1)";
+      ctx.fill();
+      ctx.strokeStyle = state.selectedGhostId === gn.id ? "#ffffff" : "#22d3ee";
+      ctx.lineWidth = state.selectedGhostId === gn.id ? 2.4 : 1.6;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = "#22d3ee";
+      ctx.font = "700 10px Inter, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("?", gx, gy);
+      ctx.font = "600 10.5px Inter, sans-serif";
+      ctx.textBaseline = "top";
+      ctx.fillStyle = isDark ? "#a5f3fc" : "#0e7490";
+      ctx.fillText(String(gn.label || gn.title || "Ghost").slice(0, 26), gx, gy + gr + 4);
+      ctx.restore();
+    }
   }
 
   function hitTestCanvas(clientX, clientY) {
@@ -1527,6 +1955,15 @@ window.TaxonomyConstellationUI = (function () {
     const sx = clientX - rect.left;
     const sy = clientY - rect.top;
     const m = getCanvasMetrics();
+
+    const ghosts = Array.isArray(state.ghostNodes) ? state.ghostNodes : [];
+    for (let gi = ghosts.length - 1; gi >= 0; gi--) {
+      const gn = ghosts[gi];
+      const [gx, gy] = worldToScreen(gn.x, gn.y, m);
+      if (Math.hypot(sx - gx, sy - gy) <= 22 * Math.max(0.8, m.scale)) {
+        return { kind: "ghost", ghost: gn };
+      }
+    }
 
     for (let i = state.layout.nodes.length - 1; i >= 0; i--) {
       const n = state.layout.nodes[i];
@@ -1547,7 +1984,7 @@ window.TaxonomyConstellationUI = (function () {
       if (!nA || !nB) continue;
       const [x1, y1] = worldToScreen(nA.x, nA.y, m);
       const [x2, y2] = worldToScreen(nB.x, nB.y, m);
-      const lift = e.kind === "swanson-abc" ? -36 : e.kind === "gap-resolved" || e.kind === "gap-partial" ? 28 : e.kind === "contradicts" || e.kind === "friction" ? -22 : 8;
+      const lift = e.kind === "manual-link" ? -42 : e.kind === "swanson-abc" ? -36 : e.kind === "gap-resolved" || e.kind === "gap-partial" ? 28 : e.kind === "contradicts" || e.kind === "friction" ? -22 : 8;
       const cx = (x1 + x2) / 2;
       const cy = (y1 + y2) / 2 + lift * m.scale;
 
@@ -1600,15 +2037,18 @@ window.TaxonomyConstellationUI = (function () {
         if (Math.hypot(dx, dy) > 3) moved = true;
         state.panX = state.dragStart.panX + dx;
         state.panY = state.dragStart.panY + dy;
-        drawCanvas();
+        scheduleDrawCanvas();
       } else {
         const hit = hitTestCanvas(ev.clientX, ev.clientY);
         if (canvasStatusEl) {
-          canvasStatusEl.textContent = hit
+          const nextStatus = hit
             ? hit.kind === "node"
               ? `Work: ${hit.node.label} (click to inspect coded passages & open PDF)`
-              : `Discovery Arc: ${hit.edge.title} (click for Dual-Quote Provenance)`
+              : hit.kind === "ghost"
+              ? `Citation Snowball Candidate: ${hit.ghost.title || hit.ghost.label || "Discovered paper"} (click to inspect)`
+              : `Discovery Arc: ${hit.edge?.title || "Discovery Edge"} (click for Dual-Quote Provenance)`
             : "Click any glowing arc or paper ring · Hold Shift for UV Blacklight";
+          if (canvasStatusEl.textContent !== nextStatus) canvasStatusEl.textContent = nextStatus;
         }
       }
     });
@@ -1621,7 +2061,13 @@ window.TaxonomyConstellationUI = (function () {
       state.dragStart = null;
       if (!wasMoved && ev && ev.type === "mouseup") {
         const hit = hitTestCanvas(ev.clientX, ev.clientY);
-        if (hit && hit.kind === "node") {
+        if (hit && hit.kind === "ghost") {
+          state.selectedGhostId = hit.ghost.id;
+          state.selectedSourceId = null;
+          state.selectedEdgeId = null;
+          state.drawerMode = "ghost";
+        } else if (hit && hit.kind === "node") {
+          state.selectedGhostId = null;
           state.selectedSourceId = hit.node.sourceId;
           state.selectedEdgeId = null;
           state.drawerMode = "node";
@@ -1730,6 +2176,38 @@ window.TaxonomyConstellationUI = (function () {
     const srcById = new Map((corpus.sources || []).map((s) => [s.sourceId, s]));
     const atomById = new Map((corpus.atoms || []).map((a) => [a.atomId, a]));
 
+    // MODE 0: WAVE 9 GHOST NODE INSPECTOR
+    if (state.drawerMode === "ghost" && state.selectedGhostId) {
+      const gn = (state.ghostNodes || []).find((x) => x.id === state.selectedGhostId);
+      if (gn) {
+        const head = h("div", { cls: "tct-drawer-head" });
+        head.appendChild(h("h3", { cls: "tct-drawer-title" }, gn.title || "Missing Pillar Candidate"));
+        head.appendChild(h("span", { cls: "tct-pill" }, "Ghost Node"));
+        drawerEl.appendChild(head);
+        drawerEl.appendChild(h("div", { cls: "tct-muted" }, [gn.authors, gn.year, gn.citedByCount ? `${gn.citedByCount} cites` : ""].filter(Boolean).join(" · ")));
+        if (gn.doi) {
+          drawerEl.appendChild(h("div", { cls: "tct-muted" }, `DOI: ${gn.doi}`));
+        }
+        const acts = h("div", { cls: "tct-row" });
+        if (gn.doi) {
+          const cpBtn = h("button", { cls: "tct-btn is-sm", type: "button" }, "Copy DOI");
+          cpBtn.addEventListener("click", () => {
+            try { navigator.clipboard.writeText(gn.doi); } catch (_) {}
+            showToast(`Copied DOI: ${gn.doi}`);
+          });
+          acts.appendChild(cpBtn);
+        }
+        const backBtn = h("button", { cls: "tct-btn is-sm", type: "button" }, "← Overview");
+        backBtn.addEventListener("click", () => {
+          state.drawerMode = "overview";
+          renderDrawer();
+        });
+        acts.appendChild(backBtn);
+        drawerEl.appendChild(acts);
+        return;
+      }
+    }
+
     // MODE 1: EDGE INSPECTOR
     if (state.drawerMode === "edge" && state.selectedEdgeId) {
       const edge = (offlineGraph.discoveryEdges || []).find((e) => e.edgeId === state.selectedEdgeId);
@@ -1737,6 +2215,12 @@ window.TaxonomyConstellationUI = (function () {
         const head = h("div", { cls: "tct-drawer-head" });
         head.appendChild(h("h3", { cls: "tct-drawer-title" }, edge.title));
         head.appendChild(h("span", { cls: "tct-pill" }, edge.isInvisible ? "Invisible Line" : "Cited"));
+        if (typeof Core.classifyEdgeStance === "function") {
+          const st = Core.classifyEdgeStance(edge);
+          const sPill = h("span", { cls: "tct-pill" }, st.label);
+          sPill.style.borderColor = st.color;
+          head.appendChild(sPill);
+        }
         drawerEl.appendChild(head);
 
         const chips = h("div", { cls: "tct-row" });
@@ -1749,7 +2233,9 @@ window.TaxonomyConstellationUI = (function () {
         strip.appendChild(h("strong", {}, "Why Flat Embeddings Miss This: "));
         strip.appendChild(
           document.createTextNode(
-            edge.kind === "contradicts" || edge.kind === "friction"
+            edge.kind === "manual-link"
+              ? `Human-curated cross-PDF annotation link (${edge.relation || "Related"}) verified across exact highlight anchors.`
+              : edge.kind === "contradicts" || edge.kind === "friction"
               ? "Cosine similarity groups both papers under shared topic words without detecting opposite epistemic polarity or comparing Slot 6 Methods."
               : edge.kind === "swanson-abc"
               ? `Zero shared citations between clusters — offline Louvain + Swanson A→B→C uncovers shared pivot "${edge.pivotB}" bridging "${edge.constructA}" and "${edge.constructC}".`
@@ -2077,6 +2563,38 @@ window.TaxonomyConstellationUI = (function () {
       }
     }
 
+    // Wave 9: Collapsible Toulmin & Stance Map overview card
+    if (typeof Core.buildToulminArgumentMap === "function") {
+      const tm = Core.buildToulminArgumentMap(corpus, offlineGraph);
+      const tDetails = h("details", { cls: "tct-card tct-toulmin-card" });
+      tDetails.appendChild(
+        h("summary", { cls: "tct-toulmin-summary" }, `⚖️ Toulmin & Stance Map (${tm.claims.length}C · ${tm.warrants.length}W · ${tm.rebuttals.length}R · ${tm.gaps.length}G)`)
+      );
+      const stTrack = h("div", { cls: "aa-edge-track is-amber tct-toulmin-track" });
+      const stRow = h("div", { cls: "aa-edge-track-items tct-row tct-toulmin-pills" });
+      const stances = [
+        ["all", "All Edges"],
+        ["supporting", "Supporting"],
+        ["contrasting", "Contrasting"],
+        ["methodological-reuse", "Methods"],
+        ["gap-resolution", "Gap"],
+        ["swanson-bridge", "Swanson"],
+      ];
+      for (const [sid, sLabel] of stances) {
+        const sb = h("button", { cls: `tct-chip${state.stanceFilter === sid ? " is-active" : ""}`, type: "button" }, sLabel);
+        sb.addEventListener("click", () => {
+          state.stanceFilter = sid;
+          drawCanvas();
+          renderDrawer();
+        });
+        stRow.appendChild(sb);
+      }
+      stTrack.appendChild(stRow);
+      stTrack.appendChild(h("span", { cls: "aa-edge-track-kicker" }, "STANCE"));
+      tDetails.appendChild(stTrack);
+      drawerEl.appendChild(tDetails);
+    }
+
     const topEdges = getVisibleEdges().filter((e) => e.kind !== "direct-citation").slice(0, 10);
     if (topEdges.length) {
       drawerEl.appendChild(h("strong", {}, "Click Any Discovery Arc for Dual-Quote Provenance:"));
@@ -2138,7 +2656,7 @@ window.TaxonomyConstellationUI = (function () {
 
     openModal("✨ Confirm Optional Grounded AI Synthesis", (card) => {
       card.appendChild(
-        h("div", { cls: "tct-muted" }, `Provider: ${cfg.provider} (${cfg.model}) · Endpoint: ${endpoint}${cfg.source === "taxonomy-triage" ? " (Inherited from PDF Triage)" : ""}`)
+        h("div", { cls: "tct-muted" }, `Provider: ${cfg.provider} (${cfg.model}) · Endpoint: ${endpoint}${cfg.source === "taxonomy-triage" ? " (Inherited from Taxonomy Triage)" : ""}`)
       );
       card.appendChild(
         h("div", { cls: "tct-contrast-strip" }, trackMode === "epoche"
@@ -2204,6 +2722,291 @@ window.TaxonomyConstellationUI = (function () {
       });
       acts.appendChild(runBtn);
       card.appendChild(acts);
+    });
+  }
+
+  function placeGhostNodesFromSnowball(sr) {
+    const cands = (sr && Array.isArray(sr.candidates)) ? sr.candidates.slice(0, 8) : [];
+    const layout = state.layout || { width: 960, height: 600 };
+    const cx = layout.width / 2;
+    const cy = layout.height / 2;
+    const rx = Math.max(200, layout.width * 0.42);
+    const ry = Math.max(150, layout.height * 0.40);
+    state.ghostNodes = cands.map((c, idx) => {
+      const ang = (idx / Math.max(1, cands.length)) * Math.PI * 2 - Math.PI / 2;
+      return Object.assign({}, c, {
+        id: c.id || c.doi || `ghost-${idx}`,
+        label: String(c.authors || c.title || "Missing Pillar").split(",")[0] + (c.year ? ` (${c.year})` : ""),
+        x: cx + Math.cos(ang) * rx,
+        y: cy + Math.sin(ang) * ry,
+      });
+    });
+    drawCanvas();
+  }
+
+  function openSnowballModal() {
+    if (!state.corpus) return;
+    openModal("❄️ Citation Snowballing & Missing Pillars", (card) => {
+      card.appendChild(h("div", { cls: "tct-muted" }, "100% opt-in: nothing leaves your machine unless you click Run OpenAlex Lookup (sends bare DOIs only). Use Demo Preview to test Ghost Nodes offline."));
+      const statusEl = h("div", { cls: "tct-muted" }, state.snowballResult ? `${state.snowballResult.candidates.length} candidate pillar(s) plotted as dashed cyan Ghost Nodes.` : "No snowball run yet.");
+      const row = h("div", { cls: "tct-row" });
+
+      const demoBtn = h("button", { cls: "tct-btn is-primary", type: "button" }, "Demo Preview (Offline)");
+      demoBtn.addEventListener("click", () => {
+        if (typeof Core.buildDemoSnowballResult !== "function") return;
+        const sr = Core.buildDemoSnowballResult(state.corpus);
+        state.snowballResult = sr;
+        placeGhostNodesFromSnowball(sr);
+        statusEl.textContent = `Offline Demo Preview loaded: ${sr.candidates.length} dashed cyan Ghost Node(s) plotted on canvas.`;
+      });
+      row.appendChild(demoBtn);
+
+      const liveBtn = h("button", { cls: "tct-btn", type: "button" }, "Run OpenAlex Lookup (Opt-In)");
+      liveBtn.addEventListener("click", async () => {
+        const zHost = window.opener && window.opener.Zotero ? window.opener.Zotero : null;
+        if (!zHost || !zHost.HTTP || typeof Core.extractSeedWorksForSnowball !== "function") {
+          statusEl.textContent = "Zotero HTTP unavailable — use Demo Preview.";
+          return;
+        }
+        const seeds = Core.extractSeedWorksForSnowball(state.corpus).filter((s) => s.doi).slice(0, 6);
+        if (!seeds.length) {
+          statusEl.textContent = "No seed works with DOIs found in current corpus.";
+          return;
+        }
+        liveBtn.disabled = true;
+        statusEl.textContent = `Querying OpenAlex for ${seeds.length} bare DOI(s)…`;
+        const fetched = [];
+        try {
+          for (const seed of seeds) {
+            const urls = Core.buildOpenAlexSnowballUrls(seed.doi, { perPage: 10 });
+            for (const key of ["backwardUrl", "forwardUrl"]) {
+              if (!urls[key]) continue;
+              try {
+                const xhr = await zHost.HTTP.request("GET", urls[key], { responseType: "json", headers: { Accept: "application/json" } });
+                const arr = (xhr && xhr.response && Array.isArray(xhr.response.results)) ? xhr.response.results : [];
+                for (const w of arr) {
+                  fetched.push({
+                    id: w.id || w.doi,
+                    title: w.display_name || w.title || "",
+                    authors: (w.authorships || []).slice(0, 2).map((a) => a.author && a.author.display_name).filter(Boolean).join(", "),
+                    year: w.publication_year || "",
+                    doi: String(w.doi || "").replace(/^https?:\/\/doi\.org\//i, ""),
+                    citedByCount: w.cited_by_count || 0,
+                    oaPdfUrl: (w.open_access && w.open_access.oa_url) || "",
+                    direction: key === "backwardUrl" ? "backward" : "forward",
+                    seedId: seed.sourceId,
+                  });
+                }
+              } catch (_) {}
+            }
+          }
+          const sr = Core.computeMissingPillarCandidates(seeds, fetched);
+          state.snowballResult = sr;
+          placeGhostNodesFromSnowball(sr);
+          statusEl.textContent = `OpenAlex complete: ${sr.candidates.length} Ghost Node(s) plotted.`;
+        } finally {
+          liveBtn.disabled = false;
+        }
+      });
+      row.appendChild(liveBtn);
+
+      const exportBtn = h("button", { cls: "tct-btn", type: "button" }, "📋 Export PRISMA TARCiS Log (.md)");
+      exportBtn.addEventListener("click", async () => {
+        if (!state.snowballResult) {
+          statusEl.textContent = "Run Demo Preview or OpenAlex Lookup first.";
+          return;
+        }
+        await api.exportViaPicker("prisma-tarcis-md", state, { win: window });
+      });
+      row.appendChild(exportBtn);
+
+      const clearBtn = h("button", { cls: "tct-btn", type: "button" }, "Clear Ghosts");
+      clearBtn.addEventListener("click", () => {
+        state.ghostNodes = [];
+        state.snowballResult = null;
+        state.selectedGhostId = null;
+        drawCanvas();
+        statusEl.textContent = "Cleared Ghost Nodes.";
+      });
+      row.appendChild(clearBtn);
+
+      card.appendChild(row);
+      card.appendChild(statusEl);
+    });
+  }
+
+  function openConstellationGuideModal(initialTabId = "nodes") {
+    if (typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.openStudioGuideDialog === "function") {
+      AporiaPipelineGuideZotero.openStudioGuideDialog(document, "taxonomy-constellation", {
+        initialTab: initialTabId || "nodes",
+        actions: [
+          {
+            label: "⚖️ Dialectical Pair Composer",
+            accent: true,
+            closeOnClick: true,
+            onClick: () => openDialecticalPairModal(),
+          },
+        ],
+      });
+      return;
+    }
+    openModal("How to Read Your Constellation — 60-Second Guide", (card) => {
+      card.appendChild(
+        h(
+          "div",
+          { cls: "tct-muted" },
+          "Taxonomy Constellation (Layer 3) maps coded Zotero PDF highlights and child notes into a 100% offline epistemic discovery graph."
+        )
+      );
+      const recipes = [
+        [
+          "1. Track A vs. Track B (Epoché) & UV Blacklight",
+          "Switch between Objective-Guided Track A, Objective-Free Track B (Epoché blind-spot discovery), and Unified view. Click UV Blacklight (or hold Shift) to dim routine citations so Swanson A-B-C bridges, Gap→Finding arcs, and Friction glow.",
+        ],
+        [
+          "2. Dual-Paper Dialectical Pair Composer",
+          "Click Dialectical Pair (or inspect any Friction / Swanson arc) to pair Paper A + Quote A against Paper B + Quote B, assign stance (Supports / Contradicts / Extends / Methodological Critique), and save a Zotero synthesis note + bidirectional dc:relation.",
+        ],
+        [
+          "3. OpenAlex Snowballing & Reviewer #2",
+          "Use Snowball to preview Missing Pillars offline or via opt-in bare-DOI lookup, and open Reviewer #2 for a deterministic 7-metric methodological audit.",
+        ],
+        [
+          "4. Zero-Overlap 5-Zone Panoramic Murals",
+          "Click Export to generate pure-vector SVG or PDF 1.4 Panoramic Synthesis Murals, standalone OLED HTML Advisor Briefs, or Zotero synthesis notes with clickable zotero://open-pdf/ deep links.",
+        ],
+      ];
+      for (const [rt, rb] of recipes) {
+        const box = h("div", { cls: "tct-card" });
+        box.appendChild(h("strong", {}, rt));
+        box.appendChild(h("div", { cls: "tct-muted" }, rb));
+        card.appendChild(box);
+      }
+    });
+  }
+
+  function openDialecticalPairModal() {
+    const sources = (state.corpus && Array.isArray(state.corpus.sources) ? state.corpus.sources : []).slice();
+    const atoms = (state.corpus && Array.isArray(state.corpus.atoms) ? state.corpus.atoms : []).slice();
+    if (sources.length < 2) {
+      showToast("Load a corpus with at least 2 papers to compose a Dialectical Pair.");
+      return;
+    }
+
+    let defaultA = sources[0].sourceId;
+    let defaultB = sources[1].sourceId;
+    let defaultStance = "Contradicts";
+    if (state.selectedEdgeId && state.offlineGraph) {
+      const ed = (state.offlineGraph.discoveryEdges || []).find((x) => x.edgeId === state.selectedEdgeId);
+      if (ed && ed.sourceA && ed.sourceB) {
+        defaultA = ed.sourceA;
+        defaultB = ed.sourceB;
+        if (ed.kind === "gap-resolved" || ed.kind === "gap-partial") defaultStance = "Extends";
+        else if (ed.kind === "converges") defaultStance = "Supports";
+      }
+    }
+
+    openModal("Dual-Paper Dialectical Pair Composer", (card) => {
+      card.appendChild(
+        h(
+          "div",
+          { cls: "tct-muted" },
+          "Pair two coded works into a provenance-verifiable Zotero dialectical synthesis note, link bidirectional dc:relation, and record a Gold manual-link edge."
+        )
+      );
+
+      const mkPaperPicker = (labelTxt, initialSrcId) => {
+        const wrap = h("div", { cls: "tct-card" });
+        wrap.appendChild(h("strong", {}, labelTxt));
+        const srcSel = h("select", { cls: "tct-select", style: { width: "100%", marginTop: "4px" } });
+        for (const s of sources) {
+          const opt = h("option", { value: s.sourceId }, `${s.displayAuthorYear || s.citekey || s.sourceId} — ${(s.title || "").slice(0, 68)}`);
+          if (s.sourceId === initialSrcId) opt.selected = true;
+          srcSel.appendChild(opt);
+        }
+        srcSel.value = initialSrcId;
+
+        const atomSel = h("select", { cls: "tct-select", style: { width: "100%", marginTop: "6px" } });
+        const syncAtoms = () => {
+          clearEl(atomSel);
+          const list = atoms.filter((a) => a.sourceId === srcSel.value);
+          if (!list.length) {
+            atomSel.appendChild(h("option", { value: "" }, "(No coded passage — cite work as a whole)"));
+            return;
+          }
+          for (const a of list) {
+            const pLbl = a.pageLabel ? `p. ${a.pageLabel}` : "unpaged";
+            atomSel.appendChild(
+              h("option", { value: a.atomId }, `[Slot ${a.slotNum} · ${pLbl}] "${String(a.verbatimQuote || "").slice(0, 82)}"`)
+            );
+          }
+        };
+        srcSel.addEventListener("change", syncAtoms);
+        syncAtoms();
+        wrap.appendChild(srcSel);
+        wrap.appendChild(atomSel);
+        return { wrap, srcSel, atomSel };
+      };
+
+      const pickA = mkPaperPicker("Thesis / Source A", defaultA);
+      const pickB = mkPaperPicker("Antithesis / Source B", defaultB);
+      card.appendChild(pickA.wrap);
+      card.appendChild(pickB.wrap);
+
+      const stanceRow = h("div", { cls: "tct-row", style: { marginTop: "6px" } });
+      stanceRow.appendChild(h("strong", {}, "Dialectical Stance:"));
+      const stanceSel = h("select", { cls: "tct-select" });
+      for (const st of ["Contradicts", "Supports", "Extends", "Methodological Critique"]) {
+        const opt = h("option", { value: st }, st);
+        if (st === defaultStance) opt.selected = true;
+        stanceSel.appendChild(opt);
+      }
+      stanceSel.value = defaultStance;
+      stanceRow.appendChild(stanceSel);
+
+      const relCbLbl = h("label", { cls: "tct-check-inline" });
+      const relCb = h("input", { type: "checkbox" });
+      relCb.checked = true;
+      relCbLbl.appendChild(relCb);
+      relCbLbl.appendChild(document.createTextNode("Link bidirectional Zotero dc:relation"));
+      stanceRow.appendChild(relCbLbl);
+      card.appendChild(stanceRow);
+
+      const memoTa = h("textarea", {
+        cls: "tct-input",
+        rows: "3",
+        placeholder: "Write your dialectical synthesis claim explaining how Source A and Source B interact…",
+        style: { width: "100%", marginTop: "6px", boxSizing: "border-box" },
+      });
+      card.appendChild(memoTa);
+
+      const actRow = h("div", { cls: "tct-row", style: { marginTop: "8px", justifyContent: "flex-end" } });
+      const saveBtn = h("button", { cls: "tct-btn is-primary", type: "button" }, "Save Dialectical Pair Note to Zotero");
+      saveBtn.addEventListener("click", async () => {
+        const srcA = sources.find((s) => s.sourceId === pickA.srcSel.value);
+        const srcB = sources.find((s) => s.sourceId === pickB.srcSel.value);
+        if (!srcA || !srcB || srcA.sourceId === srcB.sourceId) {
+          showToast("Choose two distinct sources for a Dialectical Pair.");
+          return;
+        }
+        const atomA = atoms.find((a) => a.atomId === pickA.atomSel.value) || null;
+        const atomB = atoms.find((a) => a.atomId === pickB.atomSel.value) || null;
+        if (api && typeof api.saveDialecticalPairAsZoteroNote === "function") {
+          await api.saveDialecticalPairAsZoteroNote({
+            sourceA: srcA,
+            sourceB: srcB,
+            atomA,
+            atomB,
+            stance: stanceSel.value || "Contradicts",
+            synthesis: memoTa.value.trim(),
+            linkDcRelation: Boolean(relCb.checked),
+          });
+          closeModal();
+          showToast("Saved Dialectical Pair Note & linked sources in Zotero!");
+        }
+      });
+      actRow.appendChild(saveBtn);
+      card.appendChild(actRow);
     });
   }
 
@@ -2274,6 +3077,11 @@ window.TaxonomyConstellationUI = (function () {
         () => api.exportViaPicker("csv", state, { win: window })
       );
       addRow(
+        "📅 Paradigm-Shift Timeline (.svg)",
+        "Standalone horizontal swimlane timeline mapping corpus clusters, citation bridges, and era evolution.",
+        () => api.exportViaPicker("paradigm-timeline-svg", state, { theme: chosenTheme, win: window })
+      );
+      addRow(
         "🗂️ Obsidian Living Base (.base)",
         "3-view Obsidian Bases YAML (All Sources, Open Knowledge Gaps & Mavericks, Methodological Breakdown) ready for your vault.",
         () => api.exportViaPicker("obsidian-base", state, { win: window })
@@ -2299,7 +3107,7 @@ window.TaxonomyConstellationUI = (function () {
   function openDisciplinePresetsModal() {
     const packs = Core.getBuiltinDisciplinePacks();
     openModal("📚 Curated Discipline Methodology Presets", (card) => {
-      card.appendChild(h("div", { cls: "tct-muted" }, "Zero-PII 9-slot semantic palettes + 2 pre-primed Research Objectives syncing across Zotero Note-Taker, PDF Triage & Constellation."));
+      card.appendChild(h("div", { cls: "tct-muted" }, "Zero-PII 9-slot semantic palettes + 2 pre-primed Research Objectives syncing across Zotero Note-Taker, Taxonomy Triage & Constellation."));
       for (const pack of packs) {
         const pCard = h("div", { cls: "tct-card" });
         const head = h("div", { cls: "tct-quote-meta" });

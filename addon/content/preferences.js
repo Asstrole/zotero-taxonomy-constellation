@@ -8,6 +8,16 @@ window.TaxonomyConstellationPrefs = {
 
   init() {
     try {
+      if (window.AporiaPipelineGuideZotero && typeof window.AporiaPipelineGuideZotero.enhancePreferenceBrandRow === "function") {
+        window.AporiaPipelineGuideZotero.enhancePreferenceBrandRow(document, {
+          rowSelector: ".tct-brand-row",
+          textMarkId: "tct-pref-aa-mark",
+          sealId: "tct-pref-aa-seal",
+          stageId: "l3",
+          sourcePluginId: "zotero-taxonomy-constellation@asstrole",
+          sourcePluginName: "Taxonomy Constellation Preferences (Zotero)",
+        });
+      }
       this.renderSuiteHealthStrip();
       this.populateMuralThemeSelect();
       this.renderPaletteTable();
@@ -31,9 +41,23 @@ window.TaxonomyConstellationPrefs = {
       bind("tct-pref-command-center", () => {
         Zotero.TaxonomyConstellation?.api?.openCommandCenter?.("objectives", window);
       });
+      const openAporia = () => {
+        if (Zotero.TaxonomyTriage?.api?.openCommandCenterWindow) {
+          Zotero.TaxonomyTriage.api.openCommandCenterWindow({ parentWin: window, tab: "cockpit" });
+        } else {
+          Zotero.TaxonomyConstellation?.api?.openConstellationWindow?.({ scope: { kind: "selected" }, parentWin: window });
+        }
+      };
+      for (const aaId of ["tct-pref-aa-mark", "tct-pref-aa-seal"]) {
+        const aaBtn = document.getElementById(aaId);
+        if (aaBtn && !aaBtn._tctBound) {
+          aaBtn._tctBound = true;
+          aaBtn.addEventListener("click", openAporia);
+        }
+      }
       bind("tct-pref-sync-palette", () => {
         const res = Zotero.TaxonomyConstellation?.api?.syncPaletteAcrossSuite?.();
-        this.showStatus(`Synced 9-slot palette across Researcher Suite (${res?.synced || 1} plugin target updated).`);
+        this.showStatus(`Synced 9-slot palette across Aporia Atelier (${res?.synced || 1} plugin target updated).`);
         this.renderPaletteTable();
       });
       bind("tct-pref-sparkle", this.onSparkleTap);
@@ -266,6 +290,10 @@ window.TaxonomyConstellationPrefs = {
       const res = await Zotero.TaxonomyConstellation?.api?.importStandaloneObjectivesViaPicker?.(window);
       if (!res) return;
       this.refreshObjectivesSummary();
+      if (res.error) {
+        this.showStatus(res.error);
+        return;
+      }
       this.showStatus(
         res.count > 0
           ? `Imported ${res.count} standalone Research Objective(s).`

@@ -30,16 +30,28 @@
     }
     #tct-prefpane .is-prismatic-shimmer { animation: tctPrefPrismatic 1.4s ease-out; }
     #tct-prefpane .tct-brand-row { display: flex; align-items: center; gap: 10px; margin-block: 0 10px; }
-    #tct-prefpane .tct-brand-row h2 { margin: 0; font-size: 1.25em; }
-    #tct-prefpane .tct-logo-graphic { width: 61px; height: 37px; flex: 0 0 auto; display: block; }
+    #tct-prefpane .tct-brand-row h2 { margin: 0; font-size: 1.25em; min-width: 0; }
+    #tct-prefpane .tct-logo-graphic { width: 76px; height: 46px; flex: 0 0 auto; display: block; }
+    #tct-prefpane .tct-aa-mark { display: inline-flex; align-items: center; gap: 5px; margin-inline-start: auto; flex: 0 0 auto; padding: 2px 8px 2px 5px; border-radius: 999px; border: 1px solid rgba(124, 58, 237, 0.38); background: rgba(124, 58, 237, 0.11); color: #a78bfa; font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; line-height: 1; cursor: pointer; }
+    #tct-prefpane .tct-aa-mark img { display: block; flex: 0 0 auto; }
+    #tct-prefpane .tct-aa-corner-seal { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border-radius: 999px; border: 1px solid rgba(124, 58, 237, 0.44); background: rgba(124, 58, 237, 0.13); flex: 0 0 auto; line-height: 0; cursor: pointer; }
+    #tct-prefpane .tct-aa-corner-seal img { display: block; }
+    @media (prefers-color-scheme: light) { #tct-prefpane .tct-aa-mark { border-color: rgba(109, 40, 217, 0.32); background: rgba(124, 58, 237, 0.08); color: #5b21b6; } #tct-prefpane .tct-aa-corner-seal { border-color: rgba(109, 40, 217, 0.36); background: rgba(124, 58, 237, 0.09); } }
   </html:style>
 
   <html:div class="tct-brand-row">
-    <html:img src="chrome://taxonomy-constellation/content/icons/logo-bento.svg" width="61" height="37" alt="" class="tct-logo-graphic"/>
+    <html:img src="chrome://taxonomy-constellation/content/icons/logo-bento.svg" width="76" height="46" alt="" class="tct-logo-graphic"/>
     <html:h2>Taxonomy Constellation</html:h2>
+    <html:button id="tct-pref-aa-mark" type="button" class="tct-aa-mark" title="Aporia Atelier · Click to open Command Center or Synthesis Canvas">
+      <html:img src="chrome://taxonomy-constellation/content/icons/aporia-atelier.svg" width="15" height="15" alt=""/>
+      <html:span>Aporia Atelier</html:span>
+    </html:button>
+    <html:button id="tct-pref-aa-seal" type="button" class="tct-aa-corner-seal" title="Aporia Atelier · Click to open Command Center or Synthesis Canvas">
+      <html:img src="chrome://taxonomy-constellation/content/icons/aporia-atelier.svg" width="22" height="22" alt=""/>
+    </html:button>
   </html:div>
 
-  <!-- Unified Researcher Suite Health Strip -->
+  <!-- Unified Aporia Atelier Health Strip -->
   <html:div id="tct-suite-strip" class="tct-suite-strip">
     <html:div class="tct-suite-top">
       <html:div id="tct-suite-pills" class="tct-suite-pills"></html:div>
@@ -61,7 +73,7 @@
       <label value="Palette source:"/>
       <menulist id="tct-pref-palette-source" preference="extensions.taxonomy-constellation.palette.source" native="true">
         <menupopup>
-          <menuitem value="auto" label="Auto-inherit from Note-Taker / PDF Triage (recommended)"/>
+          <menuitem value="auto" label="Auto-inherit from Note-Taker / Taxonomy Triage (recommended)"/>
           <menuitem value="own" label="Use custom Constellation palette below"/>
         </menupopup>
       </menulist>

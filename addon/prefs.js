@@ -31,7 +31,7 @@ pref("extensions.taxonomy-constellation.color.9.hex", "#FFFFFF");
 pref("extensions.taxonomy-constellation.color.9.name", "Pure White");
 pref("extensions.taxonomy-constellation.color.9.label", "Crisp White Standout Emphasis");
 
-// ── Optional AI Synthesis Provider (Inherit from PDF Triage or Custom) ──────
+// ── Optional AI Synthesis Provider (Inherit from Taxonomy Triage or Custom) ─
 // "inherit" | "custom"
 pref("extensions.taxonomy-constellation.llm.source", "inherit");
 // "gemini" | "anthropic" | "openai"
@@ -53,7 +53,7 @@ pref("extensions.taxonomy-constellation.maxLibraryWorks", 400);
 
 // ── Canvas, Panoramic Murals, Atelier Collector Themes & Studio Chime ───────
 // "dark" (OLED #05070a) | "light"
-pref("extensions.taxonomy-constellation.canvas.theme", "dark");
+pref("extensions.taxonomy-constellation.canvas.theme", "auto");
 // "dark" | "light" | "cyanotype" | "parchment" | "bauhaus" | "synthwave"
 pref("extensions.taxonomy-constellation.mural.theme", "dark");
 pref("extensions.taxonomy-constellation.atelier.unlocked", false);
