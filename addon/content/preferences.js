@@ -8,8 +8,12 @@ window.TaxonomyConstellationPrefs = {
 
   init() {
     try {
-      if (window.AporiaPipelineGuideZotero && typeof window.AporiaPipelineGuideZotero.enhancePreferenceBrandRow === "function") {
-        window.AporiaPipelineGuideZotero.enhancePreferenceBrandRow(document, {
+      const pgz =
+        window.AporiaPipelineGuideZotero ||
+        (typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null) ||
+        (typeof Zotero !== "undefined" && Zotero ? Zotero.AporiaPipelineGuideZotero : null);
+      if (pgz && typeof pgz.enhancePreferenceBrandRow === "function") {
+        pgz.enhancePreferenceBrandRow(document, {
           rowSelector: ".tct-brand-row",
           textMarkId: "tct-pref-aa-mark",
           sealId: "tct-pref-aa-seal",

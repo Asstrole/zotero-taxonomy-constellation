@@ -799,7 +799,10 @@ window.TaxonomyConstellationUI = (function () {
     const tagTreeBtn = h("button", { id: "tct-tagtree-btn", cls: "tct-btn", type: "button", title: "Open Nested Tag Tree Explorer to filter parent/child tags across your corpus" }, "🌳 Tag Tree");
     tagTreeBtn.addEventListener("click", () => {
       try {
-        const z = getZotero();
+        const z =
+          (io && io.Zotero) ||
+          (typeof window !== "undefined" && window.opener && window.opener.Zotero) ||
+          (typeof Zotero !== "undefined" ? Zotero : null);
         const openTT = z && z.TaxonomyNotetaker && z.TaxonomyNotetaker.api && z.TaxonomyNotetaker.api.openTagTreeWindow;
         if (typeof openTT === "function") {
           openTT(window);
@@ -3033,9 +3036,70 @@ window.TaxonomyConstellationUI = (function () {
       themeRow.appendChild(themeSel);
       card.appendChild(themeRow);
 
-      const addRow = (title, desc, fn) => {
+      const stageKindInShareKit = async (kind) => {
+        const z =
+          (io && io.Zotero) ||
+          (typeof window !== "undefined" && window.opener && window.opener.Zotero) ||
+          (typeof Zotero !== "undefined" ? Zotero : null);
+        const stageFn = z && z.TaxonomyTriage && z.TaxonomyTriage.api && z.TaxonomyTriage.api.stageAssetsInShareKit;
+        if (typeof stageFn !== "function") {
+          showToast("Enable Taxonomy Triage to stage Constellation exports into the Colleague Share Kit Cart.", 4500);
+          return;
+        }
+        if (kind === "zotero-note") {
+          const note = await api.saveSynthesisReportAsZoteroNote(state);
+          if (note && note.id) {
+            await stageFn([`zitem_${note.id}`], { parentWin: window, openShareTab: true });
+            showToast("Saved Synthesis Note & staged into Colleague Share Kit Cart!");
+          }
+          return;
+        }
+        const payload = api.generateExportPayload(kind, state, { theme: chosenTheme });
+        if (!payload || payload.isBinary || typeof payload.content !== "string") return;
+        const extMatch = /(\.[a-z0-9.]+)$/i.exec(payload.fileName || "");
+        await stageFn(
+          [
+            {
+              id: `ext_constellation_${kind}_${new Date().toISOString().slice(0, 10)}`,
+              title: `Constellation Export — ${payload.fileName}`,
+              fileName: payload.fileName,
+              ext: extMatch ? extMatch[1] : ".md",
+              content: payload.content,
+              tags: ["#constellation-report"],
+            },
+          ],
+          { parentWin: window, openShareTab: true }
+        );
+        showToast(`Staged ${payload.fileName} into Colleague Share Kit Cart!`);
+      };
+
+      const addRow = (title, desc, fn, shareKind = "") => {
         const row = h("div", { cls: "tct-clickable-row" });
-        row.appendChild(h("strong", {}, title));
+        const topLine = h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" } });
+        topLine.appendChild(h("strong", {}, title));
+        if (shareKind) {
+          const skBtn = h(
+            "button",
+            {
+              type: "button",
+              cls: "tct-btn is-sm tct-share-kit-btn",
+              title: "Stage privacy-scrubbed export directly into the Colleague Share Kit Cart",
+            },
+            "🎁 + Share Kit"
+          );
+          skBtn.addEventListener("click", async (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            closeModal();
+            try {
+              await stageKindInShareKit(shareKind);
+            } catch (e) {
+              showToast(`Share Kit staging error: ${e.message || e}`, 5000);
+            }
+          });
+          topLine.appendChild(skBtn);
+        }
+        row.appendChild(topLine);
         row.appendChild(h("div", { cls: "tct-muted" }, desc));
         row.addEventListener("click", async () => {
           closeModal();
@@ -3051,7 +3115,8 @@ window.TaxonomyConstellationUI = (function () {
       addRow(
         "📐 Panoramic Corpus Synthesis Mural (.svg)",
         "5-Zone pure-vector mural with zero-overlap layout, true-color circular dots & clickable zotero://open-pdf/ links.",
-        () => api.exportViaPicker("svg", state, { theme: chosenTheme, win: window })
+        () => api.exportViaPicker("svg", state, { theme: chosenTheme, win: window }),
+        "svg"
       );
       addRow(
         "🖨️ Panoramic Corpus Synthesis Mural (.pdf)",
@@ -3061,7 +3126,8 @@ window.TaxonomyConstellationUI = (function () {
       addRow(
         "🌐 Standalone Interactive OLED Advisor Brief (.html)",
         "Self-contained OLED #05070a interactive HTML report with Dark/Light/Print modes — share with advisors without Zotero.",
-        () => api.exportViaPicker("html", state, { win: window })
+        () => api.exportViaPicker("html", state, { win: window }),
+        "html"
       );
       addRow(
         "📝 Save Corpus Synthesis Report as Zotero Standalone Note",
@@ -3069,37 +3135,44 @@ window.TaxonomyConstellationUI = (function () {
         async () => {
           await api.saveSynthesisReportAsZoteroNote(state);
           showToast("Saved Corpus Synthesis Report Note to Zotero!");
-        }
+        },
+        "zotero-note"
       );
       addRow(
         "📊 Corpus Evidence Matrix (.csv)",
         "UTF-8 BOM spreadsheet of all works, communities, methods, betweenness, Maverick scores & slot counts.",
-        () => api.exportViaPicker("csv", state, { win: window })
+        () => api.exportViaPicker("csv", state, { win: window }),
+        "csv"
       );
       addRow(
         "📅 Paradigm-Shift Timeline (.svg)",
         "Standalone horizontal swimlane timeline mapping corpus clusters, citation bridges, and era evolution.",
-        () => api.exportViaPicker("paradigm-timeline-svg", state, { theme: chosenTheme, win: window })
+        () => api.exportViaPicker("paradigm-timeline-svg", state, { theme: chosenTheme, win: window }),
+        "paradigm-timeline-svg"
       );
       addRow(
         "🗂️ Obsidian Living Base (.base)",
         "3-view Obsidian Bases YAML (All Sources, Open Knowledge Gaps & Mavericks, Methodological Breakdown) ready for your vault.",
-        () => api.exportViaPicker("obsidian-base", state, { win: window })
+        () => api.exportViaPicker("obsidian-base", state, { win: window }),
+        "obsidian-base"
       );
       addRow(
         "📝 Literature Synthesis Scaffold (.md)",
         "Publication-ready Markdown literature review outline with grouped verified quotes & zotero:// links.",
-        () => api.exportViaPicker("scaffold", state, { win: window })
+        () => api.exportViaPicker("scaffold", state, { win: window }),
+        "scaffold"
       );
       addRow(
         "📄 Full Constellation Synthesis Report (.md)",
         "Complete Markdown report covering clusters, Swanson bridges, gaps, friction, drift & Reviewer #2.",
-        () => api.exportViaPicker("report-md", state, { win: window })
+        () => api.exportViaPicker("report-md", state, { win: window }),
+        "report-md"
       );
       addRow(
         "🎨 Hybrid Obsidian Excalidraw Mural (.excalidraw.md)",
         "Editable 5-zone Excalidraw canvas with Element Links & manual-edit hash guard for hybrid Zotero+Obsidian workflows.",
-        () => api.exportViaPicker("excalidraw", state, { theme: chosenTheme, win: window })
+        () => api.exportViaPicker("excalidraw", state, { theme: chosenTheme, win: window }),
+        "excalidraw"
       );
     });
   }
