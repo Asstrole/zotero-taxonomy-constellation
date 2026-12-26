@@ -189,6 +189,15 @@ window.TaxonomyConstellationUI = (function () {
       .trim();
   }
 
+  function truncateClusterLabelWords(rawLabel, maxChars = 34) {
+    const clean = String(rawLabel || "").replace(/\s+/g, " ").trim();
+    if (clean.length <= maxChars) return clean;
+    const cut = clean.slice(0, maxChars);
+    const lastSpace = cut.lastIndexOf(" ");
+    const base = lastSpace >= Math.floor(maxChars * 0.55) ? cut.slice(0, lastSpace) : cut;
+    return base.replace(/[,;:/\-–—\s]+$/, "") + "…";
+  }
+
   function renderConstellationLogoBentoSVG(theme, w = 56, hPx = 34) {
     const isLight = theme === "light";
     const bg = isLight ? "#f8fafc" : "#0b101b";
@@ -617,20 +626,16 @@ window.TaxonomyConstellationUI = (function () {
 
     const brandRight = h("div", { cls: "tct-brand-right" });
     brandPillEl = h("span", { cls: "tct-brand-pill" }, "Loading corpus…");
-    brandRight.appendChild(brandPillEl);
     const sparkleBtn = h("button", { id: "tct-sparkle-btn", cls: "tct-btn is-sm", type: "button", title: "Atelier Studio (rapid-click 5× or press Alt+Shift+E to unlock 4 Collector Mural Themes)" }, "✨");
     sparkleBtn.addEventListener("click", recordSparkleTap);
-    brandRight.appendChild(sparkleBtn);
 
     themeBtn = h("button", { id: "tct-theme-btn", cls: "tct-btn is-sm", type: "button", title: "Toggle OLED Near-Black (#05070a) and Light Paper Canvas" }, state.theme === "dark" ? "☀️ Light" : "🌙 OLED Dark");
     themeBtn.addEventListener("click", () => {
       applyTheme(state.theme === "dark" ? "light" : "dark");
       drawCanvas();
     });
-    brandRight.appendChild(themeBtn);
 
     const atlasToggleBtn = h("button", { cls: "tct-btn is-sm", type: "button", title: "Toggle Constellation Atlas overview banner" }, "ℹ");
-    brandRight.appendChild(atlasToggleBtn);
 
     if (pgz && typeof pgz.createBetaBadge === "function") {
       brandRight.appendChild(pgz.createBetaBadge(document, {
@@ -638,6 +643,9 @@ window.TaxonomyConstellationUI = (function () {
         sourcePluginId: "zotero-taxonomy-constellation@asstrole",
         sourcePluginName: "Taxonomy Constellation (Zotero)",
       }));
+    }
+    if (pgz && typeof pgz.createCaptureCartButton === "function") {
+      brandRight.appendChild(pgz.createCaptureCartButton(document));
     }
     if (pgz && typeof pgz.createDoctorIconButton === "function") {
       brandRight.appendChild(pgz.createDoctorIconButton(document, {
@@ -902,6 +910,10 @@ window.TaxonomyConstellationUI = (function () {
     // 👥 Group Capability Pill (Personal RW / Group Editable / Notes-Only / Read-Only)
     libPillEl = h("span", { id: "tct-lib-pill", cls: "tct-pill is-good", title: "Zotero library permissions for the active scope" }, "👥 Personal RW");
     rightGrp.appendChild(libPillEl);
+    rightGrp.appendChild(brandPillEl);
+    rightGrp.appendChild(sparkleBtn);
+    rightGrp.appendChild(themeBtn);
+    rightGrp.appendChild(atlasToggleBtn);
 
     brandBar.appendChild(headerEl);
     rootEl.appendChild(brandBar);
@@ -1361,6 +1373,10 @@ window.TaxonomyConstellationUI = (function () {
       yearInputEl.value = String(state.yearMax);
     }
     if (yearLabelEl) yearLabelEl.textContent = `≤ ${state.yearMax}`;
+    if (canvasStatusEl) {
+      const arcCnt = (g.discoveryEdges || []).length;
+      canvasStatusEl.textContent = `${c.sources.length} works · ${(g.communities || []).length} clusters · ${arcCnt} discovery arc${arcCnt === 1 ? "" : "s"} — Click any arc or ring · Hold Shift for UV`;
+    }
 
     renderClusterPills();
     renderEdgeTypePills();
@@ -1715,7 +1731,7 @@ window.TaxonomyConstellationUI = (function () {
       ctx.fillStyle = mutedText;
       ctx.font = "600 11px Inter, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText(String(c.label || "").slice(0, 38), sx, sy - Math.max(38, c.radius * m.scale) - 6);
+      ctx.fillText(truncateClusterLabelWords(c.label, 34), sx, sy - Math.max(38, c.radius * m.scale) - 6);
       ctx.restore();
     }
 
@@ -3015,7 +3031,13 @@ window.TaxonomyConstellationUI = (function () {
 
   function openExportModal() {
     if (!state.corpus || !state.offlineGraph) return;
-    let chosenTheme = String(api.getPref("mural.theme", "dark") || "dark");
+    const savedMuralTheme = String(api.getPref("mural.theme", "") || "");
+    let chosenTheme =
+      savedMuralTheme && savedMuralTheme !== "dark" && savedMuralTheme !== "light"
+        ? savedMuralTheme
+        : state.theme === "light"
+        ? "light"
+        : savedMuralTheme || "dark";
 
     openModal("📦 Export Taxonomy Constellation", (card) => {
       card.appendChild(h("div", { cls: "tct-muted" }, "100% offline local exports · Zero external CDNs · True-color circular dots everywhere."));

@@ -93,7 +93,7 @@ window#tct-constellation-window {
 
 .tct-brand-top {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
   gap: 6px 10px;
@@ -173,21 +173,25 @@ window#tct-constellation-window {
   color: var(--muted);
 }
 
-/* Primary Suite Action Row (compact padding keeps Presets & Export on Row 1) */
+/* Primary Suite Action Row (wraps cleanly at narrow 900px viewports with zero right-edge clipping) */
 .tct-header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-start;
-  gap: 4px;
+  gap: 4px 5px;
   padding: 0;
   background: transparent;
   flex-shrink: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .tct-header .tct-btn {
-  padding: 3.5px 7.5px;
-  font-size: 11px;
+  padding: 3px 6.5px;
+  font-size: 10.8px;
+  flex-shrink: 0;
+}
 }
 
 .tct-header .tct-seg-btn {

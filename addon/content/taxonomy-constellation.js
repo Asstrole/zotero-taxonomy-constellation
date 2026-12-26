@@ -97,8 +97,21 @@
   function notifyUiListeners(reason = "updated") {
     for (const fn of [...uiChangeListeners]) {
       try {
+        if (
+          typeof Components !== "undefined" &&
+          Components.utils &&
+          typeof Components.utils.isDeadWrapper === "function" &&
+          Components.utils.isDeadWrapper(fn)
+        ) {
+          uiChangeListeners.delete(fn);
+          continue;
+        }
         fn(reason);
-      } catch (_) {}
+      } catch (e) {
+        if (/dead object/i.test(String((e && e.message) || e || ""))) {
+          uiChangeListeners.delete(fn);
+        }
+      }
     }
   }
 

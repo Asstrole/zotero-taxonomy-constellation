@@ -58,7 +58,7 @@
   function getTagsList(item) {
     if (!item) return [];
     let raw = [];
-    if (typeof item.getTags === "function") {
+    if (typeof item.getTags === "function" && (typeof item.isDataLoaded !== "function" || item.isDataLoaded("tags"))) {
       try {
         raw = item.getTags() || [];
       } catch (_) {

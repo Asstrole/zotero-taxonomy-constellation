@@ -9,9 +9,9 @@ window.TaxonomyConstellationPrefs = {
   init() {
     try {
       const pgz =
+        (typeof Zotero !== "undefined" && Zotero ? Zotero.AporiaPipelineGuideZotero : null) ||
         window.AporiaPipelineGuideZotero ||
-        (typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null) ||
-        (typeof Zotero !== "undefined" && Zotero ? Zotero.AporiaPipelineGuideZotero : null);
+        (typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null);
       if (pgz && typeof pgz.enhancePreferenceBrandRow === "function") {
         pgz.enhancePreferenceBrandRow(document, {
           rowSelector: ".tct-brand-row",
@@ -107,9 +107,11 @@ window.TaxonomyConstellationPrefs = {
         });
       }
 
-      if (!window._tctPrefEpochBound) {
-        window._tctPrefEpochBound = true;
-        window.addEventListener("keydown", (ev) => {
+      const paneEl = document.getElementById("tct-prefpane");
+      if (paneEl && !paneEl._tctPrefEpochBound) {
+        paneEl._tctPrefEpochBound = true;
+        if (!paneEl.hasAttribute("tabindex")) paneEl.setAttribute("tabindex", "-1");
+        paneEl.addEventListener("keydown", (ev) => {
           if (ev.altKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && String(ev.key || "").toUpperCase() === "E") {
             Zotero.TaxonomyConstellation?.api?.unlockAtelierThemes?.({ win: window, silent: false });
             this.triggerStripShimmer();

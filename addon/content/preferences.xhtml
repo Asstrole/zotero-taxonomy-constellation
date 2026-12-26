@@ -14,13 +14,15 @@
     #tct-prefpane .tct-suite-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: rgba(148, 163, 184, 0.65); }
     #tct-prefpane .tct-suite-pill.is-active .tct-suite-dot { background: #22c55e; box-shadow: 0 0 5px rgba(34, 197, 94, 0.75); }
     #tct-prefpane .tct-suite-provider { font-size: 0.88em; opacity: 0.85; }
-    #tct-prefpane table { border-collapse: collapse; margin-block: 6px; width: 100%; }
-    #tct-prefpane th { text-align: start; font-weight: 600; padding: 4px 8px 4px 0; }
-    #tct-prefpane td { padding: 3px 8px 3px 0; vertical-align: middle; }
+    #tct-prefpane, #tct-prefpane groupbox { max-width: 100%; min-width: 0; overflow-x: hidden; box-sizing: border-box; }
+    #tct-prefpane table { border-collapse: collapse; margin-block: 6px; width: 100%; max-width: 100%; table-layout: fixed; }
+    #tct-prefpane th { text-align: start; font-weight: 600; padding: 4px 6px 4px 0; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }
+    #tct-prefpane td { padding: 3px 6px 3px 0; vertical-align: middle; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }
     #tct-prefpane input[type="color"] { width: 38px; height: 24px; padding: 0; border: none; background: none; }
-    #tct-prefpane input.tct-name { width: 10em; }
-    #tct-prefpane input.tct-label { width: 25em; }
-    #tct-prefpane input.tct-key { width: 24em; }
+    #tct-prefpane input.tct-name { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
+    #tct-prefpane input.tct-label { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
+    #tct-prefpane input.tct-key { flex: 1 1 14em; width: auto; max-width: 100%; min-width: 10em; box-sizing: border-box; }
+    #tct-prefpane input[type="text"], #tct-prefpane input[type="password"], #tct-prefpane menulist { max-width: 100%; min-width: 0; box-sizing: border-box; }
     #tct-prefpane .tct-provider-block { margin-block: 4px; padding: 6px 8px; border-radius: 5px; border: 1px solid rgba(128, 128, 128, 0.25); }
     #tct-prefpane .tct-dot { display: inline-block; width: 9px; height: 9px; border-radius: 999px; margin-right: 4px; vertical-align: middle; }
     @keyframes tctPrefPrismatic {
