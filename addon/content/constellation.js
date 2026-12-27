@@ -382,12 +382,10 @@ window.TaxonomyConstellationUI = (function () {
       }
 
       const rawThemePref = String(api.getPref("canvas.theme", "auto") || "auto");
-      const zScheme = fallbackZotero?.Prefs?.get?.("colorScheme");
+      const pgZot = (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) || fallbackZotero?.AporiaPipelineGuideZotero || null;
       const liveTheme =
-        zScheme === 1 || zScheme === "1" || zScheme === "light"
-          ? "light"
-          : zScheme === 2 || zScheme === "2" || zScheme === "dark"
-          ? "dark"
+        pgZot && typeof pgZot.detectTheme === "function"
+          ? pgZot.detectTheme(document)
           : detectInitialConstellationTheme();
       state.theme =
         rawThemePref === "user:light"

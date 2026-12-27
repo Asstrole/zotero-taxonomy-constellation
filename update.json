@@ -5,7 +5,7 @@
         {
           "version": "1.6.0",
           "update_link": "https://github.com/Asstrole/zotero-taxonomy-constellation/releases/download/v1.6.0/zotero-taxonomy-constellation.xpi",
-          "update_hash": "sha512:31c78a3422656d9efa6c3586bf83e785913c011adc4f677aa5f4325aca6f7b635a27ff1f2fc01e8fc943cd4924189c745cc9f568a87ecc9a99f967c1ae2ef438",
+          "update_hash": "sha512:231969e82eac23907b3c2cc81dd2a4f1d9c371d4c38a761a1d728ad49c7f760860ffc85e14c8a5b4c49df000b54cb6de7d9cd3330031d00af9afe61b9731f054",
           "applications": {
             "zotero": {
               "strict_min_version": "6.999",
