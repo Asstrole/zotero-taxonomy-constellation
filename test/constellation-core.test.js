@@ -1007,7 +1007,7 @@ test("1.3.0: harvestZotFlowRecords unwraps nested raw.data, [!tnt-*] lineStart a
   corpus.sources[0].auditHealth = "retracted";
   const hMap = Core.buildFrontmatterHydrationMap(corpus, offlineGraph);
   assert.ok(hMap["Lit/First.md"]);
-  assert.equal(hMap["Lit/First.md"].tct_audit, "retracted");
+  assert.equal(hMap["Lit/First.md"].audit_status, "retracted");
   const rev2 = Core.runReviewer2DeterministicAudit(corpus, offlineGraph);
   const m7 = rev2.metrics.find((m) => m.id === "integrity-risk");
   assert.ok(m7 && m7.severity === "fatal");

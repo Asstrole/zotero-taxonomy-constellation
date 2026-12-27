@@ -2463,6 +2463,7 @@
         registerMenusViaManager();
         for (const win of Zotero.getMainWindows()) addMainMenus(win);
         registerWithSuiteRegistry();
+        try { ((typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) || Zotero.AporiaPipelineGuideZotero)?.registerAporiaLocalBridgeOwner?.(Zotero, { ownerId: addonID || "zotero-taxonomy-constellation@asstrole", addonVersion }); } catch (_) {}
         log(`v${addonVersion} started`);
       },
       async onMainWindowLoad(win) {
@@ -2478,6 +2479,7 @@
       },
       async onShutdown() {
         alive = false;
+        try { ((typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) || Zotero.AporiaPipelineGuideZotero)?.unregisterAporiaLocalBridgeOwner?.(Zotero, addonID || "zotero-taxonomy-constellation@asstrole"); } catch (_) {}
         lastConstellationBundle = null;
         unregisterMenusViaManager();
         unregisterFromSuiteRegistry();
