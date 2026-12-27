@@ -11,7 +11,7 @@
 <img src="docs/layer-badge.svg" height="26" alt="L3 · SYNTHESIS">
 
 <p><strong>Layer 3 · Cross-Corpus Synthesis Suite Plugin for Aporia Atelier</strong><br>
-<sub>Zotero 7–10 · <code>v1.6.0</code> · Local-First · Verbatim-Grounded · Companion: <a href="https://github.com/Asstrole/obsidian-taxonomy-constellation">Obsidian Edition</a></sub></p>
+<sub>Zotero 7–11 · <code>v1.6.0</code> · Local-First · Verbatim-Grounded · Companion: <a href="https://github.com/Asstrole/obsidian-taxonomy-constellation">Obsidian Edition</a></sub></p>
 
 <p><sub><a href="https://github.com/Asstrole/obsidian-taxonomy-zotero-sync">L0 · Zotero Desk</a> · <a href="https://github.com/Asstrole/zotero-library-sentinel">L0 · Sentinel</a> · <a href="https://github.com/Asstrole/zotero-taxonomy-notetaker">L1 · Note-Taker</a> · <a href="https://github.com/Asstrole/obsidian-qualitative-studio">L1.5 · Qualitative</a> · <a href="https://github.com/Asstrole/zotero-taxonomy-triage">L2 · Triage</a> · <strong>L3 · Constellation</strong> · <a href="https://github.com/Asstrole/obsidian-evidence-loom">L3.5 · Loom</a> · <a href="https://github.com/Asstrole/zotero-citation-provenance">L4 · Provenance</a> · <a href="https://github.com/Asstrole/zotero-atelier-organon">L5 · Organon</a> · <a href="https://github.com/Asstrole/obsidian-vault-fleet-sync">Fleet Sync</a> · <a href="https://github.com/Asstrole/aporia-atelier-mcp">MCP</a></sub></p>
 
@@ -32,9 +32,9 @@
 </table>
 <!-- AA_BETA_CALLOUTS_END -->
 
-**Layer 3 of the Aporia Atelier Suite**: a local-first, verbatim-grounded **cross-corpus epistemic synthesis and blind-spot discovery plugin for Zotero 7–10** — built for both **Zotero-only** and **hybrid Zotero + Obsidian** researchers, sharing a byte-identical pure-JS discovery engine (`constellation-core.js`) and visual writer (`visual-book-core.js`) with the sibling Aporia Atelier plugins.
+**Layer 3 of the Aporia Atelier Suite**: a local-first, verbatim-grounded **cross-corpus epistemic synthesis and blind-spot discovery plugin for Zotero 7–11** — built for both **Zotero-only** and **hybrid Zotero + Obsidian** researchers, sharing a byte-identical pure-JS discovery engine (`constellation-core.js`) and visual writer (`visual-book-core.js`) with the sibling Aporia Atelier plugins.
 
-![Taxonomy Constellation for Zotero 7–10 Architecture & Interactive OLED Canvas](docs/zotero-constellation-preview.svg)
+![Taxonomy Constellation for Zotero 7–11 Architecture & Interactive OLED Canvas](docs/zotero-constellation-preview.svg)
 
 ---
 
@@ -62,7 +62,7 @@
 - **📡 Live Zotero Item Pane Radar Bridge (`Zotero.ResearcherSuiteRegistry` v1.2):** Exposes read-only **`getEgoNeighbors(keyOrQuery)`** and **`focusPaper(keyOrQuery)`** on `Zotero.ResearcherSuiteRegistry` so `zotero-taxonomy-triage`'s native right-hand Item Pane **`📡 Research Radar`** lights up with live Swanson Bridges, Dialectical Clashes, and paired verbatim Dual-Quotes, and clicking **`🌌 Constellation`** focuses directly on that exact paper!
 - **👥 Shared Zotero Group Library Hardening (`v1.1.0`):** Live Group Capability Preflight (`Personal RW` / `Group Editable` / `Notes-Only` / `Read-Only`), OLED local export fallbacks, and `#group-methodology-pin` Lab Standard sync banner.
 
-## Why Taxonomy Constellation in Zotero 7–10?
+## Why Taxonomy Constellation in Zotero 7–11?
 
 Flat semantic search and RAG embeddings merge a paper's **Findings**, **Methods**, **Knowledge Gaps**, **Ethical Critiques**, and **Background Context** into one undifferentiated vector — hiding contradictions between studies on the same topic and detaching claims from exact PDF highlights.
 
@@ -82,7 +82,7 @@ Because Aporia Atelier codes passages across **9 true-color semantic slots** (<s
 ## 60-Second Quick Start
 
 1. Download **`zotero-taxonomy-constellation.xpi`** from the [latest GitHub Release](https://github.com/Asstrole/zotero-taxonomy-constellation/releases/latest).
-2. In Zotero 7–10, open **Tools → Plugins → ⚙️ → Install Plugin From File…** and select `zotero-taxonomy-constellation.xpi`.
+2. In Zotero 7–11, open **Tools → Plugins → ⚙️ → Install Plugin From File…** and select `zotero-taxonomy-constellation.xpi`.
 3. Try it immediately with zero setup:
    - **60-Second Interactive Demo:** Click **Tools → `🧪 Taxonomy Constellation: Try 60-Second Demo Corpus`** to explore the bundled 8-paper CC-BY Human-AI Trust corpus (zero files written to your library).
    - **Your Own Zotero Library:**
@@ -129,7 +129,7 @@ Click **`📦 Export…`** in the Constellation toolbar to generate 8 completely
 
 ## Aporia Atelier Suite
 
-| Layer | Zotero 7–10 Plugin | Obsidian / MCP Companion |
+| Layer | Zotero 7–11 Plugin | Obsidian / MCP Companion |
 | :---: | :--- | :--- |
 | **L0** — Library & Hygiene | [zotero-library-sentinel](https://github.com/Asstrole/zotero-library-sentinel) (`v1.3.0`) | [obsidian-taxonomy-zotero-sync](https://github.com/Asstrole/obsidian-taxonomy-zotero-sync) (`v1.18.0`) |
 | **L1** — Coding & Note Highlights | [zotero-taxonomy-notetaker](https://github.com/Asstrole/zotero-taxonomy-notetaker) (`v1.16.0`) | [obsidian-taxonomy-notetaker](https://github.com/Asstrole/obsidian-taxonomy-notetaker) (`v1.16.0`) |
@@ -147,13 +147,13 @@ Click **`📦 Export…`** in the Constellation toolbar to generate 8 completely
 Machine-readable citation metadata is available in [`CITATION.cff`](CITATION.cff) (used by GitHub's *Cite this repository* sidebar), and offline test scope plus Public Beta limitations are documented in [`TESTING.md`](TESTING.md).
 
 **APA 7th Edition (§10.10 Computer Software):**
-> Aporia Atelier. (2026). *Taxonomy Constellation for Zotero 7–10* (Version 1.6.0) [Computer software]. https://github.com/Asstrole/zotero-taxonomy-constellation
+> Aporia Atelier. (2026). *Taxonomy Constellation for Zotero 7–11* (Version 1.6.0) [Computer software]. https://github.com/Asstrole/zotero-taxonomy-constellation
 
 **BibTeX:**
 ```bibtex
 @software{aporia_atelier_zotero_taxonomy_constellation_2026,
   author  = {{Aporia Atelier}},
-  title   = {Taxonomy Constellation for Zotero 7--10},
+  title   = {Taxonomy Constellation for Zotero 7--11},
   version = {1.6.0},
   year    = {2026},
   url     = {https://github.com/Asstrole/zotero-taxonomy-constellation},
@@ -162,7 +162,7 @@ Machine-readable citation metadata is available in [`CITATION.cff`](CITATION.cff
 ```
 
 **Sample Methods-Section Transparency Note (adapt as needed):**
-> Literature organization and quote-to-source verification were conducted locally using *Taxonomy Constellation for Zotero 7–10* (Aporia Atelier, 2026). Direct quotations and page locators were verified deterministically against local source documents prior to manuscript compilation. *(If optional LLM features were used, specify the model/provider and note that model outputs were checked against deterministic text-layer matching and researcher review; if offline mode was used, note that zero external LLM or cloud requests were executed.)*
+> Literature organization and quote-to-source verification were conducted locally using *Taxonomy Constellation for Zotero 7–11* (Aporia Atelier, 2026). Direct quotations and page locators were verified deterministically against local source documents prior to manuscript compilation. *(If optional LLM features were used, specify the model/provider and note that model outputs were checked against deterministic text-layer matching and researcher review; if offline mode was used, note that zero external LLM or cloud requests were executed.)*
 
 ## Build, Test & License
 

@@ -1,6 +1,6 @@
-# Contributing to Taxonomy Constellation for Zotero 7–10
+# Contributing to Taxonomy Constellation for Zotero 7–11
 
-Thank you for contributing to **Taxonomy Constellation for Zotero 7–10** (Layer 3 · Cross-Corpus Epistemic Synthesis of the **Aporia Atelier** Scholarly Research Suite).
+Thank you for contributing to **Taxonomy Constellation for Zotero 7–11** (Layer 3 · Cross-Corpus Epistemic Synthesis of the **Aporia Atelier** Scholarly Research Suite).
 
 ## Reporting Bugs & Feature Suggestions
 
