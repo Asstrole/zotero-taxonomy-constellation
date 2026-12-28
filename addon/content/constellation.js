@@ -292,6 +292,32 @@ window.TaxonomyConstellationUI = (function () {
         })
       );
     }
+    if (
+      !/Guide/i.test(String(title || "")) &&
+      typeof AporiaPipelineGuideZotero !== "undefined" &&
+      typeof AporiaPipelineGuideZotero.createGuideIconButton === "function" &&
+      typeof AporiaPipelineGuideZotero.openStudioGuideDialog === "function"
+    ) {
+      const defaultTab = /Export|Mural|Base/i.test(String(title || ""))
+        ? "exports"
+        : /Snowball|Reviewer|Tag/i.test(String(title || ""))
+        ? "snowball"
+        : /Dialectical|Pair|Toulmin/i.test(String(title || ""))
+        ? "dialectical"
+        : /AI|Epoch/i.test(String(title || ""))
+        ? "tracks"
+        : "nodes";
+      headRight.appendChild(
+        AporiaPipelineGuideZotero.createGuideIconButton(document, {
+          title: `Open Taxonomy Constellation Visual Guide (${stripLeadingEmoji(title) || "Taxonomy Constellation"})`,
+          onClick: () => {
+            AporiaPipelineGuideZotero.openStudioGuideDialog(document, "taxonomy-constellation", {
+              initialTab: defaultTab,
+            });
+          },
+        })
+      );
+    }
     const openCcOrGuide = () => {
       closeModal();
       if (api && typeof api.openCommandCenter === "function") api.openCommandCenter("objectives", window);
