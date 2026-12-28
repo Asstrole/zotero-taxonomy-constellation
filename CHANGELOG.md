@@ -2,6 +2,10 @@
 
 All notable changes to **Taxonomy Constellation for Zotero 7–10** (`zotero-taxonomy-constellation@asstrole`) are documented in this file.
 
+## [1.6.1] - 2026-12-28
+
+- Optional `22px` Zotero bottom status bar & smart-sorted L0-L5 Violet Orb menu, 2-tier Aporia Orb sizing, multi-hop Dark/Light refresh, and active-tab `[?]` Visual Studio Guide routing.
+
 ## [1.6.0] - 2026-12-25
 
 - **Zotero 11 (`Firefox 153 ESR`) Compatibility & Multi-Window Active-Pane Resolution (`2026-12-26`):** Bumped `strict_max_version` to `"11.*"`, migrated `bootstrap.js` to `Services.scriptloader.loadSubScriptWithOptions(..., { allowUnsafeURL: true })`, and updated `taxonomy-constellation.js` + `6`-way `pipeline-guide-zotero.js` to resolve `Zotero.getActiveZoteroPane()` (`zp.document?.defaultView`) across Zotero 11 multi-window (`Ctrl+N`) and multi-library-tab (`Ctrl+T`) sessions.
