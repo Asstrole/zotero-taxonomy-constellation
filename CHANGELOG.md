@@ -2,6 +2,10 @@
 
 All notable changes to **Taxonomy Constellation for Zotero 7–10** (`zotero-taxonomy-constellation@asstrole`) are documented in this file.
 
+## [1.6.3] - 2026-12-29
+
+- Hardened Zotero 11 & Flatpak/Wayland `obsidian://aporia-atelier` protocol launcher (`nsIHandlerInfo.launchWithURI` with `docShell` Wayland activation context, `clearMozillaVariables()`, active-vault routing, and launch toast).
+
 ## [1.6.2] - 2026-12-29
 
 - Complete 14-stage `L0 → L5` Zotero main suite menu & 11-icon `Apps ▾` companion bar (including `Qualitative Studio`, `Synthesis Matrix`, `Evidence Loom`, `Vault Fleet Sync`, and `YAML Property Map`).
