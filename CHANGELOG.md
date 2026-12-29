@@ -2,6 +2,10 @@
 
 All notable changes to **Taxonomy Constellation for Zotero 7–10** (`zotero-taxonomy-constellation@asstrole`) are documented in this file.
 
+## [1.6.2] - 2026-12-29
+
+- Complete 14-stage `L0 → L5` Zotero main suite menu & 11-icon `Apps ▾` companion bar (including `Qualitative Studio`, `Synthesis Matrix`, `Evidence Loom`, `Vault Fleet Sync`, and `YAML Property Map`).
+
 ## [1.6.1] - 2026-12-28
 
 - Optional `22px` Zotero bottom status bar & smart-sorted L0-L5 Violet Orb menu, 2-tier Aporia Orb sizing, multi-hop Dark/Light refresh, and active-tab `[?]` Visual Studio Guide routing.
