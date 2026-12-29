@@ -22,7 +22,7 @@ make pii
 - Keep `addon/content/constellation-core.js`, `addon/content/visual-book-core.js`, and `addon/content/tag-tree-core.js` byte-identical (`cmp -s`) with their sibling **Aporia Atelier** repositories.
 - Keep the Constellation workspace and Standalone Advisor Briefs defaulting to eye-safe OLED Near-Black (`#05070a`, zero external CDNs) with full Light/Print support.
 - Remove all menus, preference panes, Suite Registry entries, and open windows cleanly inside `onMainWindowUnload` / `onShutdown`.
-- **Shared Module Byte-Parity (`cmp -s`):** Shared pure-JS cores and cross-app `pipeline-guide-*` modules across the 16-repository Aporia Atelier suite must remain byte-identical across every consuming repository and pass all unit tests + Zero-PII checks before opening a pull request.
+- **Shared Module Byte-Parity (`cmp -s`):** Shared pure-JS cores and cross-app `pipeline-guide-*` modules across the 18-repository Aporia Atelier suite must remain byte-identical across every consuming repository and pass all unit tests + Zero-PII checks before opening a pull request.
 
 ## Pull Requests
 

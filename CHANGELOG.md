@@ -2,6 +2,10 @@
 
 All notable changes to **Taxonomy Constellation for Zotero 7–10** (`zotero-taxonomy-constellation@asstrole`) are documented in this file.
 
+## [1.6.4] - 2026-12-29
+
+- Synced 18-repository Zotero suite navigation (`Qualitative Studio` `L1.5` & `Evidence Loom` `L3.5` native Zotero launchers + cascading `Open in Obsidian` submenu), Suite Doctor (`F4`) live 8-addon Zotero detection, and calibrated Aporia Violet scrollbars.
+
 ## [1.6.3] - 2026-12-29
 
 - Hardened Zotero 11 & Flatpak/Wayland `obsidian://aporia-atelier` protocol launcher (`nsIHandlerInfo.launchWithURI` with `docShell` Wayland activation context, `clearMozillaVariables()`, active-vault routing, and launch toast).
