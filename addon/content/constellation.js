@@ -3087,36 +3087,50 @@ window.TaxonomyConstellationUI = (function () {
           (io && io.Zotero) ||
           (typeof window !== "undefined" && window.opener && window.opener.Zotero) ||
           (typeof Zotero !== "undefined" ? Zotero : null);
+        const pgz =
+          (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) ||
+          (typeof window !== "undefined" && window.AporiaPipelineGuideZotero) ||
+          (z && z.AporiaPipelineGuideZotero);
         const stageFn = z && z.TaxonomyTriage && z.TaxonomyTriage.api && z.TaxonomyTriage.api.stageAssetsInShareKit;
-        if (typeof stageFn !== "function") {
-          showToast("Enable Taxonomy Triage to stage Constellation exports into the Colleague Share Kit Cart.", 4500);
+        if ((!pgz || typeof pgz.stageZoteroShareKitAssets !== "function") && typeof stageFn !== "function") {
+          showToast("Share Kit Cart runtime unavailable.", 4500);
           return;
         }
+        const doStage = async (entries) => {
+          if (pgz && typeof pgz.stageZoteroShareKitAssets === "function") {
+            await pgz.stageZoteroShareKitAssets(window, entries, {
+              stageId: "l3",
+              sourceLabel: "Taxonomy Constellation",
+              openShareTab: false,
+            });
+          } else {
+            await stageFn(entries, { parentWin: window, openShareTab: false });
+          }
+        };
         if (kind === "zotero-note") {
           const note = await api.saveSynthesisReportAsZoteroNote(state);
           if (note && note.id) {
-            await stageFn([`zitem_${note.id}`], { parentWin: window, openShareTab: true });
-            showToast("Saved Synthesis Note & staged into Colleague Share Kit Cart!");
+            await doStage([`zitem_${note.id}`]);
+            showToast("🎁 Saved Synthesis Note & staged in 🛒 Colleague Share Kit!");
           }
           return;
         }
         const payload = api.generateExportPayload(kind, state, { theme: chosenTheme });
         if (!payload || payload.isBinary || typeof payload.content !== "string") return;
         const extMatch = /(\.[a-z0-9.]+)$/i.exec(payload.fileName || "");
-        await stageFn(
-          [
-            {
-              id: `ext_constellation_${kind}_${new Date().toISOString().slice(0, 10)}`,
-              title: `Constellation Export — ${payload.fileName}`,
-              fileName: payload.fileName,
-              ext: extMatch ? extMatch[1] : ".md",
-              content: payload.content,
-              tags: ["#constellation-report"],
-            },
-          ],
-          { parentWin: window, openShareTab: true }
-        );
-        showToast(`Staged ${payload.fileName} into Colleague Share Kit Cart!`);
+        await doStage([
+          {
+            id: `ext_constellation_${kind}_${new Date().toISOString().slice(0, 10)}`,
+            title: `Constellation Export — ${payload.fileName}`,
+            fileName: payload.fileName,
+            ext: extMatch ? extMatch[1] : ".md",
+            stageId: "l3",
+            sourceLabel: "Taxonomy Constellation",
+            content: payload.content,
+            tags: ["#constellation-report"],
+          },
+        ]);
+        showToast(`🎁 Staged ${payload.fileName} in 🛒 Colleague Share Kit!`);
       };
 
       const addRow = (title, desc, fn, shareKind = "") => {
