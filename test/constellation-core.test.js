@@ -1033,3 +1033,85 @@ test("detectManualAnnotationLinkEdges harvests bidirectional cross-PDF links as 
   assert.equal(edges[0].score, 0.99);
   assert.equal(edges[0].stance, "contrasting");
 });
+
+test("Synthesis Matrix 2-Way Parity: Zotero #tier/#prisma/#stance tags round-trip and buildSynthesisMatrixRowsFromCorpus powers all 5 lenses", () => {
+  const parsed = Core.extractMatrixFieldsFromTags([
+    { tag: "#tier/full-read" },
+    { tag: "#prisma/included" },
+    "#stance/supporting",
+  ]);
+  assert.deepEqual(parsed, {
+    readingTier: "1_Full_Read",
+    prismaStatus: "Included",
+    stance: "Supporting",
+  });
+  assert.equal(Core.matrixFieldValueToZoteroTag("reading_tier", "2_Targeted_Skim"), "#tier/targeted-skim");
+  assert.equal(Core.matrixFieldValueToZoteroTag("prisma_status", "Screening"), "#prisma/screening");
+  assert.equal(Core.matrixFieldValueToZoteroTag("stance", "Contrasting"), "#stance/contrasting");
+  assert.equal(Core.isMatrixManagedZoteroTag("#tier/parked", "reading_tier"), true);
+  assert.equal(Core.isMatrixManagedZoteroTag("#unrelated-tag", "reading_tier"), false);
+
+  const demo = Core.buildStarterDemoCorpus();
+  demo.corpus.sources[0].tags = ["#tier/full-read", "#prisma/included", "#stance/supporting"];
+  const rawRows = Core.buildSynthesisMatrixRowsFromCorpus(demo.corpus, demo.offlineGraph);
+  assert.equal(rawRows.length, 8);
+
+  const allLenses = demo.activeProfiles.flatMap((p) => p.lenses || []);
+  for (const lens of ["slots", "objectives", "properties", "gaps", "methodology"]) {
+    const model = Core.buildBasesSynthesisMatrixModel(rawRows, {
+      columnMode: lens,
+      objectives: allLenses,
+      sortMode: "year_desc",
+    });
+    assert.equal(model.columnMode, lens);
+    assert.equal(model.rows.length, 8);
+    assert.ok(model.columns.length >= 3);
+  }
+});
+
+test("Battery 07 Step 03 regressions: strict [Coded] filter, page-label guard (no p. d), .md/.csv field parity, staggered timeline labels, and 8-paper Drift eras", () => {
+  const mixedRows = [
+    {
+      filePath: "zotero://select/library/items/CODED01",
+      title: "Coded One",
+      frontmatter: { citekey: "coded1", tpt_reading_tier: "1_Full_Read", prisma_status: "Included", tct_stance: "Supporting" },
+      slotCounts: { 1: 2 },
+      slotQuotes: {},
+    },
+    {
+      filePath: "zotero://select/library/items/STUB002",
+      title: "Uncoded Bibliography Stub",
+      frontmatter: { citekey: "uncoded_with_key" },
+      slotCounts: {},
+      slotQuotes: {},
+    },
+  ];
+  const codedModel = Core.buildBasesSynthesisMatrixModel(mixedRows, { columnMode: "slots", rowFilter: "coded" });
+  assert.equal(codedModel.summary.codedSourcesCount, 1);
+  assert.equal(codedModel.rows.length, codedModel.summary.codedSourcesCount);
+
+  assert.equal(Core.normalizeExtractedPageLabel("d"), "");
+  assert.equal(Core.normalizeExtractedPageLabel("c"), "");
+  assert.equal(Core.normalizeExtractedPageLabel("n.d."), "");
+  assert.equal(Core.normalizeExtractedPageLabel("68"), "68");
+  assert.equal(Core.normalizeExtractedPageLabel("xiv"), "xiv");
+
+  const propsAll = Core.buildBasesSynthesisMatrixModel(mixedRows, { columnMode: "properties", rowFilter: "all" });
+  const mdOut = Core.formatSynthesisMatrixShareMarkdown(propsAll, { scopeLabel: "Parity Matrix" });
+  assert.ok(mdOut.includes("Full Read") && !mdOut.includes("1_Full_Read"));
+
+  const demo = Core.buildStarterDemoCorpus();
+  demo.corpus.sources[0].tags = ["#tier/full-read", "#prisma/included", "#stance/supporting"];
+  demo.corpus.sources[1].methodProfile = { paradigm: "theoretical", designClass: "unknown", sampleN: null };
+  const csvOut = Core.exportCorpusMatrixCSV({ corpus: demo.corpus, offlineGraph: demo.offlineGraph });
+  assert.ok(csvOut.split("\n")[0].includes("reading_tier,prisma_status,stance"));
+  assert.ok(csvOut.includes("1_Full_Read,Included,Supporting"));
+  assert.ok(!csvOut.includes(",unknown,"));
+
+  const svg = Core.renderParadigmTimelineSVG(demo.corpus, demo.offlineGraph, { theme: "dark" });
+  assert.ok(svg.includes("Lacroux &amp; Martin-Lacroux (2022)"));
+  const circleCys = [...svg.matchAll(/<circle cx="([0-9.]+)" cy="([0-9.]+)" r="7"/g)].map((m) => `${m[1]}:${m[2]}`);
+  assert.equal(new Set(circleCys).size, circleCys.length);
+
+  assert.ok(demo.offlineGraph.chronologicalDrift && demo.offlineGraph.chronologicalDrift.eras.length >= 2);
+});

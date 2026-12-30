@@ -1,5 +1,7 @@
 taxonomy-constellation-tools-open =
     .label = Taxonomy Constellation: Open Synthesis Canvas…
+taxonomy-constellation-tools-matrix =
+    .label = Taxonomy Constellation: Open Synthesis Matrix…
 taxonomy-constellation-tools-demo =
     .label = Taxonomy Constellation: Try 60-Second Demo Corpus
 taxonomy-constellation-tools-settings =

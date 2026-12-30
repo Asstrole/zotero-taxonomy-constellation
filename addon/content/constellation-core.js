@@ -558,6 +558,35 @@
     return "published";
   }
 
+  function normalizeExtractedPageLabel(rawToken) {
+    const clean = String(rawToken == null ? "" : rawToken).trim();
+    if (!clean) return "";
+    const low = clean.toLowerCase();
+    if (
+      low === "unknown" ||
+      low === "n.d" ||
+      low === "n.d." ||
+      low === "nd" ||
+      low === "na" ||
+      low === "n/a" ||
+      low === "null" ||
+      low === "undefined"
+    ) {
+      return "";
+    }
+    // Reject single-letter high Roman numerals ("c", "d", "l", "m") that collide with (n.d.), Ph.D., p. d., c., l., m.
+    if (/^[cdlm]$/i.test(clean)) return "";
+    // Standard numeric or supplement page / range (e.g., "68", "112-115", "S4", "12a")
+    if (/^[A-Za-z]?\d{1,5}[A-Za-z]?(?:\s*[-–]\s*[A-Za-z]?\d{1,5}[A-Za-z]?)?$/.test(clean)) {
+      return clean;
+    }
+    // Strict Roman numeral preface pagination (i..lxxxix)
+    if (/^(?:l?x{0,3})(?:ix|iv|v?i{0,3})$/i.test(clean) && clean.length >= 1) {
+      return clean;
+    }
+    return "";
+  }
+
   function extractInlineLocators(str) {
     const s = String(str || "");
     let zoteroPdfUri = "";
@@ -574,8 +603,8 @@
       if (attM) zoteroAttachmentKey = attM[1];
       const annM = /[?&]annotation=([A-Za-z0-9]+)/i.exec(zoteroPdfUri);
       if (annM) zoteroAnnotationKey = annM[1];
-      const pgM = /[?&]page=([0-9ivxlcdm]+)/i.exec(zoteroPdfUri);
-      if (pgM) pageLabel = pgM[1];
+      const pgM = /[?&]page=([0-9A-Za-z-]+)/i.exec(zoteroPdfUri);
+      if (pgM) pageLabel = normalizeExtractedPageLabel(pgM[1]);
     }
 
     const zfM = /(obsidian:\/\/zotflow\?[^\s)\]<>"']+)/i.exec(s);
@@ -589,14 +618,16 @@
     if (wikiM) {
       wikiLink = `[[${wikiM[1]}${wikiM[2] ? "|" + wikiM[2] : ""}]]`;
       if (!pageLabel) {
-        const pgM = /(?:#page=|p\.?\s*)([0-9ivxlcdm]+)/i.exec(wikiM[1] + " " + (wikiM[2] || ""));
-        if (pgM) pageLabel = pgM[1];
+        const pgM = /(?:#page=|\bpp?\.\s*|\bpage\s+)([0-9]{1,5}(?:\s*[-–]\s*[0-9]{1,5})?|[ivxl]{1,7})\b/i.exec(
+          wikiM[1] + " " + (wikiM[2] || "")
+        );
+        if (pgM) pageLabel = normalizeExtractedPageLabel(pgM[1]);
       }
     }
 
     if (!pageLabel) {
-      const pM = /\bp\.?\s*([0-9]{1,5}|[ivxlcdm]{1,6})\b/i.exec(s);
-      if (pM) pageLabel = pM[1];
+      const pM = /\b(?:pp?\.|page)\s*([0-9]{1,5}(?:\s*[-–]\s*[0-9]{1,5})?|[ivxl]{1,7})\b(?!\.)/i.exec(s);
+      if (pM) pageLabel = normalizeExtractedPageLabel(pM[1]);
     }
 
     return { zoteroPdfUri, zotflowUri, zoteroAnnotationKey, zoteroAttachmentKey, pageLabel, wikiLink };
@@ -1090,9 +1121,10 @@
             const rawClaim = itemM[2].trim();
             const pages = [];
             let pm;
-            const pRe = /\bp\.?\s*([0-9]{1,5}|[ivxlcdm]{1,6})\b/gi;
+            const pRe = /\b(?:pp?\.|page)\s*([0-9]{1,5}|[ivxl]{1,7})\b(?!\.)/gi;
             while ((pm = pRe.exec(rawClaim)) !== null) {
-              pages.push(pm[1]);
+              const normPg = normalizeExtractedPageLabel(pm[1]);
+              if (normPg) pages.push(normPg);
             }
             const synthesisClaim = rawClaim
               .replace(/\s*\((?:[^)]*(?:zotero:\/\/|obsidian:\/\/|p\.\s*\d)[^)]*)\)\s*$/i, "")
@@ -1158,7 +1190,7 @@
               .replace(/\s*\(\[\[[^\]]+\]\]\)\s*$/i, "")
               .replace(/\s*[\u2014\-–]\s*\[\[[^\]]+\]\]\s*$/i, "")
               .replace(/\s*\*\((?:highlight|underline|note)\)\*\s*$/i, "")
-              .replace(/\s*\((?:p\.\s*[0-9ivxlcdm]+)\)\s*$/i, "")
+              .replace(/\s*\((?:pp?\.\s*(?:[0-9]{1,5}(?:\s*[-–]\s*[0-9]{1,5})?|[ivxl]{1,7}))\)\s*$/i, "")
               .replace(/^["\u201C]+|["\u201D]+$/g, "")
               .trim();
 
@@ -1432,8 +1464,8 @@
 
       if (annMeta) {
         if (annMeta.annotationKey) zoteroAnnotationKey = String(annMeta.annotationKey);
-        if (annMeta.pageLabel != null && String(annMeta.pageLabel).trim()) pageLabel = String(annMeta.pageLabel).trim();
-        else if (annMeta.citationItem && annMeta.citationItem.locator != null) pageLabel = String(annMeta.citationItem.locator).trim();
+        if (annMeta.pageLabel != null && String(annMeta.pageLabel).trim()) pageLabel = normalizeExtractedPageLabel(annMeta.pageLabel);
+        else if (annMeta.citationItem && annMeta.citationItem.locator != null) pageLabel = normalizeExtractedPageLabel(annMeta.citationItem.locator);
         if (annMeta.position && Array.isArray(annMeta.position.rects)) rects = annMeta.position.rects;
         if (annMeta.citationItem && Array.isArray(annMeta.citationItem.uris) && annMeta.citationItem.uris[0]) {
           const parentM = /\/(users|groups)\/(\d+)\/items\/([A-Za-z0-9]{8})/i.exec(String(annMeta.citationItem.uris[0]));
@@ -2016,6 +2048,11 @@
       const authors = parseAuthorsList(creators);
       const venue = String(parentRec.publicationTitle || parentRec.proceedingsTitle || parentRec.bookTitle || "").trim();
       const relKeys = extractRelationsKeys(parentRec);
+      const parentTags = Array.isArray(parentRec.tags)
+        ? parentRec.tags
+            .map((t) => String(typeof t === "string" ? t : (t && t.tag) || "").trim())
+            .filter(Boolean)
+        : [];
       const src = {
         doi,
         citekey,
@@ -2023,6 +2060,7 @@
         authors,
         year,
         venue,
+        tags: parentTags,
         pubStage: inferPubStage(venue, doi),
         zotero: {
           libraryType,
@@ -2086,7 +2124,7 @@
         }
         posObj = posObj && typeof posObj === "object" ? posObj : {};
         const pageIndex = typeof posObj.pageIndex === "number" ? posObj.pageIndex : 0;
-        const pageLabel = String(it.annotationPageLabel != null ? it.annotationPageLabel : pageIndex + 1).trim();
+        const pageLabel = normalizeExtractedPageLabel(it.annotationPageLabel != null ? it.annotationPageLabel : pageIndex + 1);
         const rects = Array.isArray(posObj.rects) ? posObj.rects : [];
         const color = validHex(it.annotationColor, "#FFD400");
         const slotObj = matchColorToSlot(color, "", slots) || { num: "custom", hex: color, name: color, label: "" };
@@ -2287,6 +2325,17 @@
         dst.takeaways.push(tw);
       }
     }
+    if (Array.isArray(inc.tags) && inc.tags.length) {
+      if (!Array.isArray(dst.tags)) dst.tags = [];
+      const seenTags = new Set(dst.tags.map((t) => String(t).toLowerCase()));
+      for (const rawT of inc.tags) {
+        const cleanT = String(rawT || "").trim();
+        if (cleanT && !seenTags.has(cleanT.toLowerCase())) {
+          seenTags.add(cleanT.toLowerCase());
+          dst.tags.push(cleanT);
+        }
+      }
+    }
     return dst;
   }
 
@@ -2356,6 +2405,7 @@
           displayAuthorYear: formatDisplayAuthorYear(s.authors, s.year, s.title),
           year: s.year || null,
           venue: s.venue || "",
+          tags: Array.isArray(s.tags) ? s.tags.slice() : [],
           pubStage: s.pubStage || inferPubStage(s.venue, s.doi),
           mergedVariantIds: [],
           citedReferences: {
@@ -5311,8 +5361,11 @@
 
   function computeChronologicalDrift(corpus, conceptData) {
     const sources = (Array.isArray(corpus && corpus.sources) ? corpus.sources : [])
-      .filter((s) => Number.isInteger(s.year))
-      .slice()
+      .map((s) => {
+        const yr = Number(s && s.year);
+        return Number.isInteger(yr) && yr > 1000 && yr < 3000 ? Object.assign({}, s, { year: yr }) : null;
+      })
+      .filter(Boolean)
       .sort((a, b) => a.year - b.year || a.sourceId.localeCompare(b.sourceId));
     const atoms = Array.isArray(corpus && corpus.atoms) ? corpus.atoms : [];
 
@@ -5321,13 +5374,19 @@
         insufficientDatedSources: true,
         datedSourceCount: sources.length,
         epochs: [],
+        eras: [],
+        emergingConcepts: [],
+        decliningConcepts: [],
         transitions: [],
         polarityFlips: [],
       };
     }
 
-    const B = Math.max(2, Math.min(5, Math.floor(sources.length / 2)));
+    const B = sources.length >= 6 && sources.length <= 8
+      ? Math.max(2, Math.min(3, Math.floor(sources.length / 2)))
+      : Math.max(2, Math.min(5, Math.floor(sources.length / 2)));
     const epochs = [];
+    const eras = [];
     for (let k = 0; k < B; k++) {
       const start = Math.floor((k * sources.length) / B);
       const end = Math.floor(((k + 1) * sources.length) / B);
@@ -5340,7 +5399,7 @@
       const prevalence = {};
       const designCounts = {};
       for (const s of slice) {
-        const v = conceptData.sourceVectors.get(s.sourceId) || new Map();
+        const v = (conceptData && conceptData.sourceVectors && conceptData.sourceVectors.get(s.sourceId)) || new Map();
         for (const [cid, val] of v.entries()) {
           centSum.set(cid, (centSum.get(cid) || 0) + val);
           prevalence[cid] = (prevalence[cid] || 0) + 1;
@@ -5355,16 +5414,68 @@
       for (const [dc, cnt] of Object.entries(designCounts)) {
         designShares[dc] = Math.round((cnt / slice.length) * 1000) / 1000;
       }
+      const topConcepts = [...centSum.entries()]
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .slice(0, 5)
+        .map(([cid]) => {
+          const cm = conceptData && conceptData.concepts ? conceptData.concepts.get(cid) : null;
+          return cm && cm.displayLabel ? cm.displayLabel : cid;
+        });
+
+      const yearRangeLbl = minY === maxY ? String(minY) : `${minY}-${maxY}`;
       epochs.push({
         epochId: `epoch_${k + 1}`,
-        label: minY === maxY ? String(minY) : `${minY}-${maxY}`,
+        label: yearRangeLbl,
         minYear: minY,
         maxYear: maxY,
         sourceIds: slice.map((s) => s.sourceId),
+        sourceCount: slice.length,
+        topConcepts,
         prevalence,
         designShares,
         _centroid: normalizeSparse(centSum),
       });
+      eras.push({
+        epochId: `epoch_${k + 1}`,
+        label: `Era ${k + 1}`,
+        yearRange: yearRangeLbl,
+        minYear: minY,
+        maxYear: maxY,
+        sourceIds: slice.map((s) => s.sourceId),
+        sourceCount: slice.length,
+        topConcepts,
+        prevalence,
+        designShares,
+      });
+    }
+
+    const emergingConcepts = [];
+    const decliningConcepts = [];
+    if (epochs.length >= 2) {
+      const firstPrev = epochs[0].prevalence || {};
+      const lastPrev = epochs[epochs.length - 1].prevalence || {};
+      const allCids = new Set([...Object.keys(firstPrev), ...Object.keys(lastPrev)]);
+      const deltas = [];
+      for (const cid of allCids) {
+        const p0 = firstPrev[cid] || 0;
+        const pN = lastPrev[cid] || 0;
+        const diff = Math.round((pN - p0) * 1000) / 1000;
+        const cm = conceptData && conceptData.concepts ? conceptData.concepts.get(cid) : null;
+        const lbl = cm && cm.displayLabel ? cm.displayLabel : cid;
+        if (Math.abs(diff) >= 0.2) {
+          deltas.push({ cid, lbl, diff });
+        }
+      }
+      deltas
+        .filter((d) => d.diff > 0)
+        .sort((a, b) => b.diff - a.diff || a.lbl.localeCompare(b.lbl))
+        .slice(0, 5)
+        .forEach((d) => emergingConcepts.push(d.lbl));
+      deltas
+        .filter((d) => d.diff < 0)
+        .sort((a, b) => a.diff - b.diff || a.lbl.localeCompare(b.lbl))
+        .slice(0, 5)
+        .forEach((d) => decliningConcepts.push(d.lbl));
     }
 
     const transitions = [];
@@ -5426,6 +5537,9 @@
       insufficientDatedSources: false,
       datedSourceCount: sources.length,
       epochs: epochs.map(({ _centroid, ...rest }) => rest),
+      eras,
+      emergingConcepts,
+      decliningConcepts,
       transitions,
       polarityFlips,
     };
@@ -5989,6 +6103,7 @@
       frictionCandidates,
       manualLinkEdges,
       drift,
+      chronologicalDrift: drift,
       mavericks: mavericks.mavericks,
       sourceMetrics,
       jangleAliases: jingleGuard.jangleAliases,
@@ -9605,10 +9720,11 @@
     return "lens_" + String(name || "lens").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
   }
 
-  function exportCorpusMatrixCSV({ corpus, offlineGraph, trackA = null, activeProfiles = [] } = {}) {
+  function exportCorpusMatrixCSV({ corpus, offlineGraph, trackA = null, activeProfiles = [], fieldOverrides = null, propertyMap = null } = {}) {
     const safeCorpus = corpus || { sources: [], atoms: [] };
     const graph = offlineGraph || analyzeCorpusOffline(safeCorpus);
     const srcById = new Map((safeCorpus.sources || []).map((s) => [s.sourceId, s]));
+    const ovMap = fieldOverrides && typeof fieldOverrides === "object" ? fieldOverrides : {};
 
     const lensCols = [];
     const seenLens = new Set();
@@ -9625,7 +9741,9 @@
     }
 
     const headers = [
-      "citekey", "authors", "year", "title", "doi", "cluster", "paradigm", "study_design", "sample_n",
+      "citekey", "authors", "year", "title", "doi",
+      "cluster", "paradigm", "study_design", "sample_n",
+      "reading_tier", "prisma_status", "stance",
       "total_atoms", "findings_slot4", "frameworks_slot5", "methods_slot6", "open_gaps_slot7", "ethics_slot2",
       "betweenness_centrality", "maverick_score", "is_maverick", "contradiction_peers", "gap_resolutions",
       "swanson_bridges", ...lensCols.map((l) => l.slug), "zotero_uri", "obsidian_note",
@@ -9637,6 +9755,32 @@
     for (const s of safeCorpus.sources || []) {
       const sm = (graph.sourceMetrics && graph.sourceMetrics[s.sourceId]) || {};
       const mp = s.methodProfile || {};
+      const fm = s.frontmatter || s.metadata || {};
+      const zKey = s.zotero && s.zotero.parentKey ? String(s.zotero.parentKey).toUpperCase() : "";
+      const ov = ovMap[s.sourceId] || (zKey ? ovMap[zKey] : null) || {};
+      const tagFields = extractMatrixFieldsFromTags((Array.isArray(s.tags) && s.tags.length ? s.tags : fm.tags) || []);
+      const csvTier = String(
+        (ov.readingTier !== undefined ? ov.readingTier : "") ||
+        s.readingTier ||
+        _aaReadFm(fm, "readingTier", propertyMap) ||
+        tagFields.readingTier ||
+        ""
+      );
+      const csvPrisma = String(
+        (ov.prismaStatus !== undefined ? ov.prismaStatus : "") ||
+        s.prismaStatus ||
+        fm.prisma_status ||
+        tagFields.prismaStatus ||
+        ""
+      );
+      const csvStance = String(
+        (ov.stance !== undefined ? ov.stance : "") ||
+        s.stance ||
+        _aaReadFm(fm, "stance", propertyMap) ||
+        tagFields.stance ||
+        ""
+      );
+
       const clashPeers = (graph.frictionCandidates || [])
         .filter((f) => f.sourceA === s.sourceId || f.sourceB === s.sourceId)
         .map((f) => srcById.get(f.sourceA === s.sourceId ? f.sourceB : f.sourceA)?.displayAuthorYear || "")
@@ -9667,9 +9811,12 @@
         s.title || "",
         s.doi || "",
         commLabelById.get(sm.clusterId) || sm.clusterId || "",
-        mp.paradigm || "",
-        mp.designClass || "",
+        mp.paradigm && mp.paradigm !== "unknown" ? mp.paradigm : "",
+        mp.designClass && mp.designClass !== "unknown" ? mp.designClass : "",
         mp.sampleN != null ? mp.sampleN : "",
+        csvTier,
+        csvPrisma,
+        csvStance,
         s.totalAtoms || 0,
         s.slotCounts?.["4"] || 0,
         s.slotCounts?.["5"] || 0,
@@ -9740,7 +9887,8 @@
 
   function exportObsidianBaseYAML({ scopeFolder = "_Literature_Notes", scopeName = "Corpus", propertyMap = null } = {}) {
     const cleanFolder = String(scopeFolder || "").replace(/^\/+|\/+$/g, "").replace(/"/g, '\\"');
-    const filterLine = cleanFolder ? `  - file.inFolder("${cleanFolder}")` : '  - file.ext == "md"';
+    const filterLines = ['  - file.ext == "md"'];
+    if (cleanFolder) filterLines.push(`  - file.inFolder("${cleanFolder}")`);
     const kCluster = _aaResolveFmKey("cluster", propertyMap);
     const kDesign = _aaResolveFmKey("studyDesign", propertyMap);
     const kSampleN = _aaResolveFmKey("sampleN", propertyMap);
@@ -9751,7 +9899,7 @@
       `# Living Obsidian Base — Taxonomy Constellation (${scopeName})`,
       "filters:",
       "  and:",
-      filterLine,
+      ...filterLines,
       "properties:",
       `  ${kCluster}:`,
       '    displayName: "Cluster"',
@@ -9769,41 +9917,109 @@
       "  - type: taxonomy-synthesis-matrix",
       '    name: "Synthesis Matrix (Interactive)"',
       "    columnMode: slots",
+      "    rowFilter: all",
       "    showAuditShield: true",
       "    compactRows: false",
-      "  - type: table",
+      "  - type: taxonomy-synthesis-matrix",
       '    name: "All Corpus Sources"',
-      "    order:",
-      "      - file.name",
-      "      - year",
-      `      - ${kCluster}`,
-      `      - ${kDesign}`,
-      `      - ${kSampleN}`,
-      `      - ${kGaps}`,
-      `      - ${kMaverick}`,
-      `      - ${kAudit}`,
-      "  - type: table",
+      "    columnMode: properties",
+      "    rowFilter: all",
+      "    showAuditShield: true",
+      "    compactRows: false",
+      "  - type: taxonomy-synthesis-matrix",
       '    name: "Open Knowledge Gaps & Mavericks"',
-      "    filters:",
-      "      or:",
-      `        - ${kMaverick} == true`,
-      `        - ${kGaps} > 0`,
-      "    order:",
-      "      - file.name",
-      "      - year",
-      `      - ${kGaps}`,
-      `      - ${kMaverick}`,
-      `      - ${kCluster}`,
-      "  - type: table",
+      "    columnMode: gaps",
+      "    rowFilter: gaps_mavericks",
+      "    showAuditShield: true",
+      "    compactRows: false",
+      "  - type: taxonomy-synthesis-matrix",
       '    name: "Methodological Breakdown"',
-      "    order:",
-      `      - ${kDesign}`,
-      `      - ${kSampleN}`,
-      "      - year",
-      "      - file.name",
-      `      - ${kCluster}`,
+      "    columnMode: methodology",
+      "    rowFilter: all",
+      "    showAuditShield: true",
+      "    compactRows: false",
       "",
     ].join("\n");
+  }
+
+  function upgradeLegacyConstellationBaseYAML(rawYaml) {
+    const src = String(rawYaml == null ? "" : rawYaml);
+    if (!src.includes("taxonomy-synthesis-matrix")) {
+      return { changed: false, yaml: src };
+    }
+    const lines = src.replace(/\r\n/g, "\n").split("\n");
+    let changed = false;
+
+    // 1. Ensure `- file.ext == "md"` exists inside top-level `filters: -> and:` so non-Markdown binaries never pollute Base results
+    if (!/file\.ext\s*==\s*['"]md['"]/.test(src)) {
+      for (let i = 0; i < lines.length; i++) {
+        if (/^filters:\s*$/.test(lines[i])) {
+          let j = i + 1;
+          while (j < lines.length && /^\s+#/.test(lines[j])) j++;
+          if (j < lines.length && /^\s+and:\s*$/.test(lines[j])) {
+            const nextLine = lines[j + 1] || "  - ";
+            const dashMatch = /^(\s*-\s+)/.exec(nextLine);
+            const indent = dashMatch ? dashMatch[1] : "    - ";
+            lines.splice(j + 1, 0, `${indent}file.ext == "md"`);
+            changed = true;
+          }
+          break;
+        }
+      }
+    }
+
+    // 2. Upgrade the 3 legacy generated `type: table` preset blocks (`All Corpus Sources`, `Open Knowledge Gaps & Mavericks`, `Methodological Breakdown`)
+    // into styled `type: taxonomy-synthesis-matrix` views while preserving any user-created custom views.
+    const viewsIdx = lines.findIndex((l) => /^views:\s*$/.test(l));
+    if (viewsIdx !== -1) {
+      const headLines = lines.slice(0, viewsIdx + 1);
+      const bodyLines = lines.slice(viewsIdx + 1);
+      const blocks = [];
+      let cur = [];
+      for (const bl of bodyLines) {
+        if (/^\s{2}-\s+type:\s*/.test(bl) && cur.length > 0) {
+          blocks.push(cur);
+          cur = [bl];
+        } else {
+          cur.push(bl);
+        }
+      }
+      if (cur.length > 0) blocks.push(cur);
+
+      const presetMap = {
+        "All Corpus Sources": { columnMode: "properties", rowFilter: "all" },
+        "Open Knowledge Gaps & Mavericks": { columnMode: "gaps", rowFilter: "gaps_mavericks" },
+        "Methodological Breakdown": { columnMode: "methodology", rowFilter: "all" },
+      };
+
+      const rebuiltBlocks = blocks.map((blk) => {
+        const blkText = blk.join("\n");
+        if (!/^\s{2}-\s+type:\s*table\s*$/m.test(blkText)) return blk;
+        const nm = /^\s{4}name:\s*["']?([^"'\n]+?)["']?\s*$/m.exec(blkText);
+        const viewName = nm ? nm[1].trim() : "";
+        const targetPreset = presetMap[viewName];
+        if (!targetPreset) return blk;
+        changed = true;
+        return [
+          "  - type: taxonomy-synthesis-matrix",
+          `    name: "${viewName}"`,
+          `    columnMode: ${targetPreset.columnMode}`,
+          `    rowFilter: ${targetPreset.rowFilter}`,
+          "    showAuditShield: true",
+          "    compactRows: false",
+        ];
+      });
+
+      if (changed) {
+        const merged = [...headLines];
+        for (const rb of rebuiltBlocks) merged.push(...rb);
+        const finalYaml = merged.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
+        return { changed: true, yaml: finalYaml };
+      }
+    }
+
+    if (!changed) return { changed: false, yaml: src };
+    return { changed: true, yaml: lines.join("\n") };
   }
 
   // Standalone Self-Contained Interactive .html Advisor Brief (0 External CDNs, Dark/Light/Print)
@@ -10494,8 +10710,8 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
       (full, inner) => {
         const label = decodeHtmlEntitiesFull(stripTags(inner)).replace(/\s+/g, " ").trim();
         if (!label) return "";
-        const pgM = /\bp(?:age|\.)?\s*([0-9ivxlcdm]+)/i.exec(label);
-        const pg = pgM ? pgM[1] : "";
+        const pgM = /\b(?:pp?\.|page)\s*([0-9]{1,5}|[ivxl]{1,7})\b(?!\.)/i.exec(label);
+        const pg = pgM ? normalizeExtractedPageLabel(pgM[1]) : "";
         const pdfUri = buildZoteroPdfUriFromParts({ pdfAttachmentKey, pageLabel: pg, libPath });
         if (pdfUri && !preferZotFlow) return `[${label}](${pdfUri})`;
         const hrefM = /href=["']([^"']+)["']/i.exec(inner);
@@ -10535,7 +10751,7 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
         if (plain.length > 140) return inner; // Never turn an entire multi-sentence passage into a single giant link
         const decHref = decodeHtmlEntitiesFull(href);
         if (!preferZotFlow && /^obsidian:\/\/zotflow\b/i.test(decHref)) {
-          const pgM = /\bp(?:age|\.)?\s*([0-9ivxlcdm]+)/i.exec(plain);
+          const pgM = /\b(?:pp?\.|page)\s*([0-9]{1,5}|[ivxl]{1,7})\b(?!\.)/i.exec(plain);
           const annM = /annotationID%22%3A%22([A-Za-z0-9]+)/i.exec(decHref) || /[?&]key=([A-Za-z0-9]+)/i.exec(decHref);
           const isOpenNote = /[?&]type=open-note\b/i.test(decHref);
           if (isOpenNote && zoteroParentKey) {
@@ -10543,7 +10759,7 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
           }
           const pdfUri = buildZoteroPdfUriFromParts({
             pdfAttachmentKey,
-            pageLabel: pgM ? pgM[1] : "",
+            pageLabel: pgM ? normalizeExtractedPageLabel(pgM[1]) : "",
             annotationKey: annM ? annM[1] : "",
             libPath,
           });
@@ -10580,10 +10796,10 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
         const typeM = /[?&]type=([a-z-]+)/i.exec(uri);
         const type = typeM ? typeM[1].toLowerCase() : "";
         if (type === "open-annotation" && keyM && pdfAttachmentKey) {
-          const pgM = /\bp(?:age|\.)?\s*([0-9ivxlcdm]+)/i.exec(label);
+          const pgM = /\b(?:pp?\.|page)\s*([0-9]{1,5}|[ivxl]{1,7})\b(?!\.)/i.exec(label);
           return `[${label}](${buildZoteroPdfUriFromParts({
             pdfAttachmentKey,
-            pageLabel: pgM ? pgM[1] : "",
+            pageLabel: pgM ? normalizeExtractedPageLabel(pgM[1]) : "",
             annotationKey: keyM[1],
             libPath,
           })})`;
@@ -11017,17 +11233,132 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
     };
   }
 
+  function normalizeMatrixFieldKind(fieldKey, propMap = null) {
+    const fk = String(fieldKey || "").trim();
+    if (!fk) return "";
+    const low = fk.toLowerCase();
+    if (low === "readingtier" || low === "reading_tier" || _aaListFmKeys("readingTier", propMap).indexOf(fk) !== -1) {
+      return "readingTier";
+    }
+    if (low === "prismastatus" || low === "prisma_status" || low === "prisma") {
+      return "prisma_status";
+    }
+    if (low === "stance" || _aaListFmKeys("stance", propMap).indexOf(fk) !== -1) {
+      return "stance";
+    }
+    return fk;
+  }
+
+  function extractMatrixFieldsFromTags(rawTags) {
+    const out = { readingTier: "", prismaStatus: "", stance: "" };
+    const list = Array.isArray(rawTags)
+      ? rawTags
+      : typeof rawTags === "string"
+      ? rawTags.split(/[\s,]+/)
+      : [];
+    for (const entry of list) {
+      const raw = String(typeof entry === "string" ? entry : (entry && entry.tag) || "")
+        .trim()
+        .replace(/^#+/, "")
+        .toLowerCase();
+      if (!raw) continue;
+      if (!out.readingTier && /^(?:reading[-_]?tier|tier)(?:\/|::)(.+)$/.test(raw)) {
+        const sub = raw.replace(/^(?:reading[-_]?tier|tier)(?:\/|::)/, "").replace(/[_\s]+/g, "-");
+        if (sub === "full-read" || sub === "1-full-read" || sub === "1" || sub === "full") out.readingTier = "1_Full_Read";
+        else if (sub === "targeted-skim" || sub === "2-targeted-skim" || sub === "skim" || sub === "2") out.readingTier = "2_Targeted_Skim";
+        else if (sub === "parked" || sub === "3-parked" || sub === "3") out.readingTier = "3_Parked";
+      } else if (!out.prismaStatus && /^prisma(?:\/|::)(.+)$/.test(raw)) {
+        const sub = raw.replace(/^prisma(?:\/|::)/, "").replace(/[_\s]+/g, "-");
+        if (sub === "included" || sub === "include") out.prismaStatus = "Included";
+        else if (sub === "screening" || sub === "screen") out.prismaStatus = "Screening";
+        else if (sub === "excluded" || sub === "exclude") out.prismaStatus = "Excluded";
+      } else if (!out.stance && /^stance(?:\/|::)(.+)$/.test(raw)) {
+        const sub = raw.replace(/^stance(?:\/|::)/, "").replace(/[_\s]+/g, "-");
+        if (sub === "supporting" || sub === "confirming" || sub === "support") out.stance = "Supporting";
+        else if (sub === "contrasting" || sub === "discrepant" || sub === "contrast") out.stance = "Contrasting";
+        else if (sub === "methodological" || sub === "method" || sub === "methods") out.stance = "Methodological";
+        else if (sub === "neutral") out.stance = "Neutral";
+      }
+    }
+    return out;
+  }
+
+  function matrixFieldValueToZoteroTag(fieldKey, rawValue, opts = {}) {
+    const kind = normalizeMatrixFieldKind(fieldKey, opts && opts.propertyMap ? opts.propertyMap : null);
+    const low = String(rawValue || "").trim().toLowerCase();
+    if (!low) return "";
+    if (kind === "readingTier") {
+      if (low.includes("full")) return "#tier/full-read";
+      if (low.includes("skim")) return "#tier/targeted-skim";
+      if (low.includes("park")) return "#tier/parked";
+      return "";
+    }
+    if (kind === "prisma_status") {
+      if (low.includes("includ")) return "#prisma/included";
+      if (low.includes("screen")) return "#prisma/screening";
+      if (low.includes("exclud")) return "#prisma/excluded";
+      return "";
+    }
+    if (kind === "stance") {
+      if (low.includes("support") || low.includes("confirm")) return "#stance/supporting";
+      if (low.includes("contrast") || low.includes("discrep")) return "#stance/contrasting";
+      if (low.includes("method")) return "#stance/methodological";
+      if (low.includes("neutral")) return "#stance/neutral";
+      return "";
+    }
+    return "";
+  }
+
+  function isMatrixManagedZoteroTag(rawTag, fieldKey, opts = {}) {
+    const kind = normalizeMatrixFieldKind(fieldKey, opts && opts.propertyMap ? opts.propertyMap : null);
+    const clean = String(typeof rawTag === "string" ? rawTag : (rawTag && rawTag.tag) || "")
+      .trim()
+      .replace(/^#+/, "")
+      .toLowerCase();
+    if (!clean) return false;
+    if (kind === "readingTier") return /^(?:reading[-_]?tier|tier)(?:\/|::)/.test(clean);
+    if (kind === "prisma_status") return /^prisma(?:\/|::)/.test(clean);
+    if (kind === "stance") return /^stance(?:\/|::)/.test(clean);
+    return false;
+  }
+
+  function resolveMatrixFieldDisplayMeta(fieldKey, rawValue, opts = {}) {
+    const v = String(rawValue || "").trim();
+    if (!v) return { label: "—", tone: "unset" };
+    const low = v.toLowerCase();
+    const kind = normalizeMatrixFieldKind(fieldKey, opts && opts.propertyMap ? opts.propertyMap : null);
+    if (kind === "readingTier") {
+      if (low.includes("full") || low.startsWith("1")) return { label: "Full Read", tone: "emerald" };
+      if (low.includes("skim") || low.startsWith("2")) return { label: "Skim", tone: "cyan" };
+      if (low.includes("park") || low.startsWith("3")) return { label: "Parked", tone: "slate" };
+      return { label: v, tone: "violet" };
+    }
+    if (kind === "prisma_status") {
+      if (low.includes("includ")) return { label: "Included", tone: "emerald" };
+      if (low.includes("screen")) return { label: "Screening", tone: "amber" };
+      if (low.includes("exclud")) return { label: "Excluded", tone: "crimson" };
+      return { label: v, tone: "violet" };
+    }
+    if (kind === "stance") {
+      if (low.includes("support") || low.includes("confirm")) return { label: "Supporting", tone: "emerald" };
+      if (low.includes("contrast") || low.includes("discrep")) return { label: "Contrasting", tone: "amber" };
+      if (low.includes("method")) return { label: "Methods", tone: "cyan" };
+      if (low.includes("neutral")) return { label: "Neutral", tone: "slate" };
+      return { label: v, tone: "violet" };
+    }
+    return { label: v, tone: "violet" };
+  }
+
   function nextMatrixFieldCycleValue(fieldKey, currentValue, opts = {}) {
     const cur = String(currentValue || "").trim();
     const propMap = opts && opts.propertyMap ? opts.propertyMap : null;
-    const tierCands = _aaListFmKeys("readingTier", propMap);
-    const stanceCands = _aaListFmKeys("stance", propMap);
+    const kind = normalizeMatrixFieldKind(fieldKey, propMap);
     let arr = null;
-    if (tierCands.indexOf(fieldKey) !== -1) {
+    if (kind === "readingTier") {
       arr = ["", "1_Full_Read", "2_Targeted_Skim", "3_Parked"];
-    } else if (fieldKey === "prisma_status") {
+    } else if (kind === "prisma_status") {
       arr = ["", "Included", "Screening", "Excluded"];
-    } else if (stanceCands.indexOf(fieldKey) !== -1) {
+    } else if (kind === "stance") {
       arr = ["", "Supporting", "Contrasting", "Methodological", "Neutral"];
     }
     if (!arr) return cur;
@@ -11035,10 +11366,61 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
     return arr[(idx + 1) % arr.length];
   }
 
+  function formatStudyDesignMeta(rawDesign) {
+    const clean = String(rawDesign == null ? "" : rawDesign).trim();
+    const low = clean.toLowerCase();
+    const table = {
+      "controlled-experiment": { key: "controlled-experiment", label: "Experiment", fullLabel: "Controlled Experiment", paradigm: "Quantitative", tone: "cyan" },
+      "pilot-study": { key: "pilot-study", label: "Pilot Study", fullLabel: "Exploratory Pilot Study", paradigm: "Quantitative", tone: "cyan" },
+      "longitudinal-field": { key: "longitudinal-field", label: "Longitudinal", fullLabel: "Longitudinal Field Study", paradigm: "Quantitative", tone: "cyan" },
+      survey: { key: "survey", label: "Survey", fullLabel: "Survey / Questionnaire", paradigm: "Quantitative", tone: "cyan" },
+      "benchmark-audit": { key: "benchmark-audit", label: "Benchmark", fullLabel: "Benchmark / Empirical Audit", paradigm: "Quantitative", tone: "cyan" },
+      "quantitative-empirical": { key: "quantitative-empirical", label: "Quantitative", fullLabel: "Quantitative Empirical", paradigm: "Quantitative", tone: "cyan" },
+      phenomenology: { key: "phenomenology", label: "Phenomenology", fullLabel: "Phenomenological Inquiry", paradigm: "Qualitative", tone: "fuchsia" },
+      ethnography: { key: "ethnography", label: "Ethnography", fullLabel: "Ethnographic Fieldwork", paradigm: "Qualitative", tone: "fuchsia" },
+      "grounded-theory": { key: "grounded-theory", label: "Grounded Theory", fullLabel: "Grounded Theory", paradigm: "Qualitative", tone: "fuchsia" },
+      "case-study": { key: "case-study", label: "Case Study", fullLabel: "Qualitative Case Study", paradigm: "Qualitative", tone: "fuchsia" },
+      "qualitative-interview": { key: "qualitative-interview", label: "Qualitative", fullLabel: "Qualitative Interview / RTA", paradigm: "Qualitative", tone: "fuchsia" },
+      "mixed-methods": { key: "mixed-methods", label: "Mixed Methods", fullLabel: "Mixed-Methods Design", paradigm: "Mixed", tone: "emerald" },
+      "meta-analysis": { key: "meta-analysis", label: "Meta-Analysis", fullLabel: "Quantitative Meta-Analysis", paradigm: "Synthesis", tone: "amber" },
+      "systematic-review": { key: "systematic-review", label: "Syst. Review", fullLabel: "Systematic / Scoping Review", paradigm: "Synthesis", tone: "amber" },
+      "conceptual-theoretical": { key: "conceptual-theoretical", label: "Theoretical", fullLabel: "Conceptual / Theoretical", paradigm: "Theoretical", tone: "violet" },
+    };
+    if (!low || low === "unknown" || low === "none" || low === "null") {
+      return { key: "unclassified", label: "Unclassified", fullLabel: "Unclassified / General Note", paradigm: "Unclassified", tone: "slate", isEmpty: true };
+    }
+    if (table[low]) return Object.assign({ isEmpty: false }, table[low]);
+    const pretty = clean
+      .replace(/[_-]+/g, " ")
+      .replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
+    return {
+      key: low,
+      label: pretty.length > 16 ? pretty.slice(0, 15) + "…" : pretty,
+      fullLabel: pretty,
+      paradigm: "Custom",
+      tone: "violet",
+      isEmpty: false,
+    };
+  }
+
   function buildBasesSynthesisMatrixModel(rows = [], opts = {}) {
-    const mode = opts.columnMode === "objectives" || opts.columnMode === "properties" ? opts.columnMode : "slots";
+    const validModes = new Set(["slots", "objectives", "properties", "gaps", "methodology"]);
+    const mode = validModes.has(opts.columnMode) ? opts.columnMode : "slots";
+    const rowFilter = String(opts.rowFilter || "all").trim().toLowerCase();
+    const sortMode = String(opts.sortMode || (mode === "gaps" ? "gaps" : mode === "methodology" ? "design" : "default")).trim().toLowerCase();
     const slotList = Array.isArray(opts.slots) && opts.slots.length ? opts.slots : DEFAULT_SLOTS;
     const objList = Array.isArray(opts.objectives) ? opts.objectives : [];
+    const propMap = opts && opts.propertyMap ? opts.propertyMap : null;
+    const inferredMap = (opts && opts.inferredMap && typeof opts.inferredMap === "object") ? opts.inferredMap : {};
+    const slotByNum = new Map(slotList.map((sl) => [String(sl.num), sl]));
+
+    const kCluster = _aaResolveFmKey("cluster", propMap);
+    const kDesign = _aaResolveFmKey("studyDesign", propMap);
+    const kSampleN = _aaResolveFmKey("sampleN", propMap);
+    const kGaps = _aaResolveFmKey("openGaps", propMap);
+    const kMaverick = _aaResolveFmKey("maverick", propMap);
+    const kAudit = _aaResolveFmKey("auditStatus", propMap);
+
     let columns = [];
     if (mode === "slots") {
       columns = slotList.map((sl) => ({
@@ -11057,44 +11439,209 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
         keywords: Array.isArray(ob.keywords) ? ob.keywords.map((k) => String(k || "").toLowerCase()).filter(Boolean) : [],
         kind: "objective",
       }));
-    } else {
-      const propMap = opts && opts.propertyMap ? opts.propertyMap : null;
+    } else if (mode === "gaps") {
+      const s7 = slotByNum.get("7") || { hex: "#E56EEE", name: "Knowledge Gaps" };
       columns = [
-        { key: _aaResolveFmKey("cluster", propMap), fieldId: "cluster", label: "Cluster", fullLabel: "Cluster", kind: "prop" },
-        { key: _aaResolveFmKey("studyDesign", propMap), fieldId: "studyDesign", label: "Design", fullLabel: "Study Design", kind: "prop" },
-        { key: _aaResolveFmKey("sampleN", propMap), fieldId: "sampleN", label: "N", fullLabel: "Sample N", kind: "prop" },
-        { key: _aaResolveFmKey("openGaps", propMap), fieldId: "openGaps", label: "Gaps", fullLabel: "Open Gaps", kind: "prop" },
-        { key: _aaResolveFmKey("maverick", propMap), fieldId: "maverick", label: "Mav", fullLabel: "Maverick", kind: "prop" },
-        { key: _aaResolveFmKey("auditStatus", propMap), fieldId: "auditStatus", label: "Audit", fullLabel: "Layer 4 Audit", kind: "prop" },
+        { key: "frontier_signal", label: "Signal", fullLabel: "Frontier & Outlier Signal", kind: "gap_signal" },
+        { key: kCluster, fieldId: "cluster", label: "Cluster", fullLabel: "Thematic Cluster", kind: "prop_cluster" },
+        { key: kGaps, fieldId: "openGaps", label: "Gaps (S7)", fullLabel: s7.name || "Open Knowledge Gaps", hex: s7.hex || "#E56EEE", kind: "gap_count" },
+        { key: "gap_excerpt", label: "Primary Unresolved Gap / Tension Excerpt", fullLabel: "Verbatim Slot-7 Gap or Dissenting Passage", hex: s7.hex || "#E56EEE", kind: "gap_excerpt" },
+        { key: kAudit, fieldId: "auditStatus", label: "L4 Audit", fullLabel: "Layer 4 Citation Provenance", kind: "prop_audit" },
+      ];
+    } else if (mode === "methodology") {
+      const s6 = slotByNum.get("6") || { hex: "#9956BE", name: "Methods & Design" };
+      const s4 = slotByNum.get("4") || { hex: "#5FB236", name: "Empirical Findings" };
+      const s2 = slotByNum.get("2") || { hex: "#F19837", name: "Limitations & Tensions" };
+      columns = [
+        { key: kDesign, fieldId: "studyDesign", label: "Study Design", fullLabel: "Methodological Design Class", kind: "prop_design" },
+        { key: kSampleN, fieldId: "sampleN", label: "Sample N", fullLabel: "Participant / Corpus Sample Size (N)", kind: "prop_sample" },
+        { key: "meth_s6", slotKey: "6", label: "Methods (S6)", fullLabel: s6.name || "Methods & Procedures (Slot 6)", hex: s6.hex || "#9956BE", kind: "slot_ref" },
+        { key: "find_s4", slotKey: "4", label: "Findings (S4)", fullLabel: s4.name || "Results & Assertions (Slot 4)", hex: s4.hex || "#5FB236", kind: "slot_ref" },
+        { key: "lim_s23", slotKeys: ["2", "3"], label: "Cautions (S2/3)", fullLabel: s2.name || "Tensions, Limits & Cautions (Slots 2–3)", hex: s2.hex || "#F19837", kind: "slot_multi" },
+        { key: kCluster, fieldId: "cluster", label: "Cluster", fullLabel: "Thematic Cluster", kind: "prop_cluster" },
+        { key: kAudit, fieldId: "auditStatus", label: "L4 Audit", fullLabel: "Layer 4 Citation Provenance", kind: "prop_audit" },
+      ];
+    } else {
+      columns = [
+        { key: kCluster, fieldId: "cluster", label: "Cluster", fullLabel: "Louvain Thematic Cluster", kind: "prop" },
+        { key: kDesign, fieldId: "studyDesign", label: "Design", fullLabel: "Methodological Study Design", kind: "prop" },
+        { key: kSampleN, fieldId: "sampleN", label: "N", fullLabel: "Sample Size (N)", kind: "prop" },
+        { key: kGaps, fieldId: "openGaps", label: "Gaps", fullLabel: "Open Knowledge Gaps (Slot 7)", hex: (slotByNum.get("7") && slotByNum.get("7").hex) || "#E56EEE", kind: "prop" },
+        { key: kMaverick, fieldId: "maverick", label: "Mav", fullLabel: "Structural Maverick Bridge Outlier", kind: "prop" },
+        { key: kAudit, fieldId: "auditStatus", label: "Audit", fullLabel: "Layer 4 Citation Provenance", kind: "prop" },
       ];
     }
 
     let totalCoded = 0;
+    let codedSourcesCount = 0;
+    let uncodedNotesCount = 0;
     let retractedCount = 0;
     let warnCount = 0;
     let passCount = 0;
+    let supportingCount = 0;
+    let contrastingCount = 0;
+    let frontierCount = 0;
+    let maverickCount = 0;
+    let openGapTotal = 0;
+    let hydratedCount = 0;
+    let maxCellCount = 1;
+    const clusterSet = new Set();
+    const slotTotals = {};
+    const designCounts = {};
+    for (const sl of slotList) slotTotals[String(sl.num)] = 0;
 
-    const normRows = (Array.isArray(rows) ? rows : []).map((r) => {
+    const allNormRows = (Array.isArray(rows) ? rows : []).map((r) => {
       const fm = (r && r.frontmatter) || {};
       const counts = (r && r.slotCounts) || {};
       const quotes = (r && r.slotQuotes) || {};
-      const propMap = opts && opts.propertyMap ? opts.propertyMap : null;
-      const audit = String((r && r.auditHealth) || _aaReadFm(fm, "auditStatus", propMap) || "").toLowerCase();
+      const filePath = (r && r.filePath) || "";
+      const inf = (filePath && inferredMap[filePath]) || (r && r.inferredProps) || {};
+
+      // Always compute true total coded atoms across all slots regardless of active columnMode
+      let rowSlotTotal = 0;
+      for (const [sKey, rawCnt] of Object.entries(counts)) {
+        const nCnt = Number(rawCnt || 0);
+        if (nCnt > 0) {
+          rowSlotTotal += nCnt;
+          if (Object.prototype.hasOwnProperty.call(slotTotals, String(sKey))) {
+            slotTotals[String(sKey)] += nCnt;
+          } else {
+            slotTotals[String(sKey)] = (slotTotals[String(sKey)] || 0) + nCnt;
+          }
+        }
+      }
+      totalCoded += rowSlotTotal;
+
+      // Resolve frontmatter + live offline Constellation inference fallback
+      const fmCluster = _aaReadFm(fm, "cluster", propMap);
+      const fmDesign = _aaReadFm(fm, "studyDesign", propMap);
+      const fmSampleN = _aaReadFm(fm, "sampleN", propMap);
+      const fmGaps = _aaReadFm(fm, "openGaps", propMap);
+      const fmMaverick = _aaReadFm(fm, "maverick", propMap);
+      const hasHydratedFm = Boolean(
+        (fmCluster != null && String(fmCluster).trim() !== "") ||
+        (fmDesign != null && String(fmDesign).trim() !== "")
+      );
+      if (hasHydratedFm) hydratedCount++;
+
+      const resolvedCluster = (fmCluster != null && String(fmCluster).trim() !== "")
+        ? String(fmCluster).trim()
+        : String(inf[kCluster] || inf.cluster || "").trim();
+      const clusterInferred = !(fmCluster != null && String(fmCluster).trim() !== "") && Boolean(resolvedCluster);
+      if (resolvedCluster) clusterSet.add(resolvedCluster);
+
+      const resolvedDesignRaw = (fmDesign != null && String(fmDesign).trim() !== "")
+        ? String(fmDesign).trim()
+        : String(inf[kDesign] || inf.studyDesign || (r && r.inferredDesign) || "").trim();
+      const designInferred = !(fmDesign != null && String(fmDesign).trim() !== "") && Boolean(resolvedDesignRaw && resolvedDesignRaw !== "unknown");
+      const designMeta = formatStudyDesignMeta(resolvedDesignRaw);
+      if (!designMeta.isEmpty || rowSlotTotal > 0) {
+        const dBucket = designMeta.key;
+        designCounts[dBucket] = (designCounts[dBucket] || 0) + 1;
+      }
+
+      const resolvedSampleN = (fmSampleN != null && String(fmSampleN).trim() !== "")
+        ? String(fmSampleN).trim()
+        : (inf[kSampleN] != null && String(inf[kSampleN]).trim() !== "" ? String(inf[kSampleN]).trim() : "");
+      const sampleInferred = !(fmSampleN != null && String(fmSampleN).trim() !== "") && Boolean(resolvedSampleN);
+
+      const s7Quotes = Array.isArray(quotes["7"]) ? quotes["7"] : [];
+      const s23Quotes = [...(Array.isArray(quotes["2"]) ? quotes["2"] : []), ...(Array.isArray(quotes["3"]) ? quotes["3"] : [])];
+      const fmGapsNum = fmGaps != null && String(fmGaps).trim() !== "" ? Number(fmGaps) : NaN;
+      const infGapsNum = inf[kGaps] != null && String(inf[kGaps]).trim() !== "" ? Number(inf[kGaps]) : NaN;
+      const resolvedGapsNum = Number.isFinite(fmGapsNum)
+        ? fmGapsNum
+        : Number.isFinite(infGapsNum)
+        ? Math.max(infGapsNum, s7Quotes.length)
+        : s7Quotes.length;
+      const gapsInferred = !Number.isFinite(fmGapsNum) && resolvedGapsNum > 0;
+      openGapTotal += resolvedGapsNum;
+
+      const resolvedMaverick = (fmMaverick === true || String(fmMaverick).toLowerCase() === "true")
+        ? true
+        : Boolean(inf[kMaverick] === true || inf.maverick === true);
+      const maverickInferred = !(fmMaverick === true || String(fmMaverick).toLowerCase() === "true") && resolvedMaverick;
+      if (resolvedMaverick) maverickCount++;
+
+      const auditRaw = String((r && r.auditHealth) || _aaReadFm(fm, "auditStatus", propMap) || "").toLowerCase();
+      const audit = auditRaw === "healthy" && !(r && r.auditHealth) && !_aaReadFm(fm, "auditStatus", propMap) ? "" : auditRaw;
       if (audit === "retracted") retractedCount++;
       else if (audit === "concern" || audit === "erratum" || audit === "preprint-upgraded" || audit === "warn") warnCount++;
       else if (audit === "pass" || audit === "healthy") passCount++;
 
+      const tagFallback = extractMatrixFieldsFromTags((r && Array.isArray(r.tags) && r.tags.length ? r.tags : fm.tags) || []);
+      const citekey = (r && r.citekey) || String(_aaReadFm(fm, "citekey", propMap) || "");
+      const readingTier = String((r && r.readingTier) || _aaReadFm(fm, "readingTier", propMap) || tagFallback.readingTier || "");
+      const prismaStatus = String((r && r.prismaStatus) || fm.prisma_status || tagFallback.prismaStatus || "");
+      const stance = String((r && r.stance) || _aaReadFm(fm, "stance", propMap) || tagFallback.stance || "");
+      const stanceLow = stance.toLowerCase();
+      if (stanceLow === "supporting" || stanceLow === "confirming") supportingCount++;
+      else if (stanceLow === "contrasting" || stanceLow === "discrepant") contrastingCount++;
+
+      const isLiteratureOrCoded = Boolean(
+        rowSlotTotal > 0 ||
+        citekey ||
+        readingTier ||
+        prismaStatus ||
+        stance ||
+        hasHydratedFm
+      );
+      if (rowSlotTotal > 0) codedSourcesCount++;
+      else uncodedNotesCount++;
+
+      const isGapOrMaverick = Boolean(
+        resolvedGapsNum > 0 ||
+        resolvedMaverick ||
+        stanceLow === "contrasting" ||
+        stanceLow === "discrepant" ||
+        audit === "retracted" ||
+        audit === "warn" ||
+        audit === "concern"
+      );
+      if (isGapOrMaverick) frontierCount++;
+
+      const slotSpectrum = [];
+      if (rowSlotTotal > 0) {
+        for (const sl of slotList) {
+          const sk = String(sl.num);
+          const sc = Number(counts[sk] || 0);
+          if (sc > 0) {
+            slotSpectrum.push({
+              slotNum: sk,
+              label: sl.name || `Slot ${sk}`,
+              hex: sl.hex || "#a78bfa",
+              count: sc,
+              pct: Math.max(6, Math.round((sc / rowSlotTotal) * 1000) / 10),
+            });
+          }
+        }
+      }
+
       const cells = {};
-      let rowTotal = 0;
       for (const col of columns) {
         if (col.kind === "slot") {
           const cnt = Number(counts[col.key] || 0);
-          rowTotal += cnt;
+          if (cnt > maxCellCount) maxCellCount = cnt;
           cells[col.key] = { count: cnt, quotes: Array.isArray(quotes[col.key]) ? quotes[col.key] : [] };
+        } else if (col.kind === "slot_ref") {
+          const sk = String(col.slotKey || "6");
+          const cnt = Number(counts[sk] || 0);
+          if (cnt > maxCellCount) maxCellCount = cnt;
+          cells[col.key] = { count: cnt, quotes: Array.isArray(quotes[sk]) ? quotes[sk] : [] };
+        } else if (col.kind === "slot_multi") {
+          const sks = Array.isArray(col.slotKeys) ? col.slotKeys : ["2", "3"];
+          let cnt = 0;
+          const mQuotes = [];
+          for (const sk of sks) {
+            cnt += Number(counts[sk] || 0);
+            if (Array.isArray(quotes[sk])) mQuotes.push(...quotes[sk]);
+          }
+          if (cnt > maxCellCount) maxCellCount = cnt;
+          cells[col.key] = { count: cnt, quotes: mQuotes };
         } else if (col.kind === "objective") {
           const kws = col.keywords || [];
           const allText = String(r.searchText || r.title || "").toLowerCase();
-          let matchedQuotes = [];
+          const matchedQuotes = [];
           for (const qArr of Object.values(quotes)) {
             if (!Array.isArray(qArr)) continue;
             for (const q of qArr) {
@@ -11107,41 +11654,417 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
           if (!matchedQuotes.length && kws.length && kws.some((kw) => allText.includes(kw))) {
             cells[col.key] = { count: 1, quotes: [] };
           } else {
-            cells[col.key] = { count: kws.length ? matchedQuotes.length : 0, quotes: matchedQuotes };
+            const cnt = kws.length ? matchedQuotes.length : 0;
+            if (cnt > maxCellCount) maxCellCount = cnt;
+            cells[col.key] = { count: cnt, quotes: matchedQuotes };
           }
+        } else if (col.kind === "gap_signal") {
+          const badges = [];
+          if (resolvedMaverick) badges.push({ label: "Maverick", tone: "violet", icon: "star" });
+          if (resolvedGapsNum > 0) badges.push({ label: `${resolvedGapsNum} Gap${resolvedGapsNum === 1 ? "" : "s"}`, tone: "fuchsia", icon: "sparkles" });
+          if (stanceLow === "contrasting" || stanceLow === "discrepant") badges.push({ label: "Contrasting", tone: "amber", icon: "zap" });
+          if (audit === "retracted" || audit === "warn" || audit === "concern") badges.push({ label: audit === "retracted" ? "Retracted" : "L4 Review", tone: "crimson", icon: "alert" });
+          cells[col.key] = { badges };
+        } else if (col.kind === "gap_count") {
+          if (resolvedGapsNum > maxCellCount) maxCellCount = resolvedGapsNum;
+          cells[col.key] = { count: resolvedGapsNum, quotes: s7Quotes.length ? s7Quotes : s23Quotes, inferred: gapsInferred };
+        } else if (col.kind === "gap_excerpt") {
+          const leadPool = s7Quotes.length ? s7Quotes : s23Quotes;
+          const leadQuote = leadPool[0] ? String(leadPool[0].text || leadPool[0].quote || "").trim() : "";
+          cells[col.key] = {
+            excerpt: leadQuote,
+            pageLabel: (leadPool[0] && leadPool[0].pageLabel) || "",
+            quotes: leadPool,
+            isTensionFallback: !s7Quotes.length && s23Quotes.length > 0,
+          };
+        } else if (col.kind === "prop_cluster") {
+          cells[col.key] = { value: resolvedCluster, inferred: clusterInferred };
+        } else if (col.kind === "prop_design") {
+          cells[col.key] = { value: designMeta.isEmpty ? "" : designMeta.label, fullLabel: designMeta.fullLabel, tone: designMeta.tone, designKey: designMeta.key, inferred: designInferred };
+        } else if (col.kind === "prop_sample") {
+          cells[col.key] = { value: resolvedSampleN, inferred: sampleInferred };
+        } else if (col.kind === "prop_audit") {
+          cells[col.key] = { value: audit };
         } else {
-          const rawPropVal = col.fieldId ? _aaReadFm(fm, col.fieldId, propMap) : fm[col.key];
-          cells[col.key] = { value: rawPropVal == null ? "" : String(rawPropVal) };
+          // Standard `properties` mode — keep exact `value` compatibility (prefer frontmatter, fall back to live inference)
+          if (col.fieldId === "cluster") {
+            cells[col.key] = { value: resolvedCluster, inferred: clusterInferred, propKind: "cluster" };
+          } else if (col.fieldId === "studyDesign") {
+            const rawFmD = fmDesign != null && String(fmDesign).trim() !== "" ? String(fmDesign).trim() : "";
+            const dispVal = rawFmD || (designMeta.isEmpty ? "" : designMeta.label);
+            cells[col.key] = {
+              value: dispVal,
+              displayLabel: designMeta.isEmpty ? rawFmD : designMeta.label,
+              fullLabel: designMeta.fullLabel,
+              tone: designMeta.tone,
+              inferred: designInferred,
+              propKind: "studyDesign",
+            };
+          } else if (col.fieldId === "sampleN") {
+            cells[col.key] = { value: resolvedSampleN, inferred: sampleInferred, propKind: "sampleN" };
+          } else if (col.fieldId === "openGaps") {
+            const gapStr = resolvedGapsNum > 0 ? String(resolvedGapsNum) : (fmGaps != null && String(fmGaps).trim() !== "" ? String(fmGaps) : "");
+            cells[col.key] = { value: gapStr, count: resolvedGapsNum, quotes: s7Quotes, inferred: gapsInferred, propKind: "openGaps" };
+          } else if (col.fieldId === "maverick") {
+            const mavStr = resolvedMaverick ? "true" : (fmMaverick === false || String(fmMaverick).toLowerCase() === "false" ? "false" : "");
+            cells[col.key] = { value: mavStr, isMaverick: resolvedMaverick, inferred: maverickInferred, propKind: "maverick" };
+          } else if (col.fieldId === "auditStatus") {
+            cells[col.key] = { value: audit, propKind: "auditStatus" };
+          } else {
+            const rawPropVal = col.fieldId ? _aaReadFm(fm, col.fieldId, propMap) : fm[col.key];
+            cells[col.key] = { value: rawPropVal == null ? "" : String(rawPropVal) };
+          }
         }
       }
-      totalCoded += rowTotal || Object.values(counts).reduce((a, b) => a + Number(b || 0), 0);
 
       return {
-        filePath: r.filePath || "",
-        title: r.title || r.filePath || "Untitled",
-        citekey: r.citekey || String(_aaReadFm(fm, "citekey", propMap) || ""),
-        year: r.year || fm.year || "",
-        readingTier: String(_aaReadFm(fm, "readingTier", propMap) || ""),
-        prismaStatus: String(fm.prisma_status || ""),
-        stance: String(_aaReadFm(fm, "stance", propMap) || ""),
+        sourceId: (r && r.sourceId) || "",
+        filePath,
+        title: (r && r.title) || filePath || "Untitled",
+        displayAuthorYear: (r && r.displayAuthorYear) || "",
+        venue: (r && r.venue) || "",
+        citekey,
+        year: (r && r.year) || fm.year || "",
+        zotero: (r && r.zotero) || null,
+        obsidian: (r && r.obsidian) || null,
+        tags: Array.isArray(r && r.tags) ? r.tags : [],
+        readingTier,
+        prismaStatus,
+        stance,
+        cluster: resolvedCluster,
+        clusterInferred,
+        studyDesign: designMeta.label,
+        studyDesignKey: designMeta.key,
+        studyDesignFull: designMeta.fullLabel,
+        studyDesignTone: designMeta.tone,
+        studyDesignEmpty: designMeta.isEmpty,
+        sampleN: resolvedSampleN,
+        openGaps: resolvedGapsNum,
+        gapQuotes: s7Quotes.length ? s7Quotes : s23Quotes,
+        isMaverick: resolvedMaverick,
         auditHealth: audit,
-        totalCoded: rowTotal,
+        totalCoded: rowSlotTotal,
+        isLiteratureOrCoded,
+        isGapOrMaverick,
+        hasHydratedFm,
+        slotSpectrum,
         cells,
       };
     });
 
+    // Apply rowFilter
+    let filteredRows = allNormRows;
+    if (rowFilter === "coded") {
+      filteredRows = allNormRows.filter((r) => r.totalCoded > 0);
+    } else if (rowFilter === "gaps_mavericks") {
+      filteredRows = allNormRows.filter((r) => r.isGapOrMaverick);
+    } else if (rowFilter === "stance") {
+      filteredRows = allNormRows.filter((r) => Boolean(r.stance));
+    } else if (rowFilter === "audited") {
+      filteredRows = allNormRows.filter((r) => Boolean(r.auditHealth));
+    } else if (rowFilter.startsWith("slot:")) {
+      const wantSlot = rowFilter.slice(5);
+      filteredRows = allNormRows.filter((r) => r.slotSpectrum.some((s) => s.slotNum === wantSlot));
+    } else if (rowFilter.startsWith("design:")) {
+      const wantDesign = rowFilter.slice(7);
+      filteredRows = allNormRows.filter((r) => r.studyDesignKey === wantDesign);
+    }
+
+    // Apply sortMode (leave "default" preserving Base order unless sorting by gaps / design / coded)
+    if (sortMode === "gaps") {
+      filteredRows = [...filteredRows].sort((a, b) => {
+        if (Number(b.isMaverick) !== Number(a.isMaverick)) return Number(b.isMaverick) - Number(a.isMaverick);
+        if (b.openGaps !== a.openGaps) return b.openGaps - a.openGaps;
+        return b.totalCoded - a.totalCoded;
+      });
+    } else if (sortMode === "design") {
+      filteredRows = [...filteredRows].sort((a, b) => {
+        if (a.studyDesignEmpty !== b.studyDesignEmpty) return a.studyDesignEmpty ? 1 : -1;
+        if (a.studyDesign !== b.studyDesign) return a.studyDesign.localeCompare(b.studyDesign);
+        const nA = Number(String(a.sampleN || "").replace(/[^\d.]/g, "")) || 0;
+        const nB = Number(String(b.sampleN || "").replace(/[^\d.]/g, "")) || 0;
+        if (nB !== nA) return nB - nA;
+        return b.totalCoded - a.totalCoded;
+      });
+    } else if (sortMode === "coded") {
+      filteredRows = [...filteredRows].sort((a, b) => b.totalCoded - a.totalCoded || String(a.title || "").localeCompare(String(b.title || "")));
+    } else if (sortMode === "year_desc") {
+      filteredRows = [...filteredRows].sort((a, b) => (Number(b.year) || 0) - (Number(a.year) || 0) || b.totalCoded - a.totalCoded);
+    } else if (sortMode === "year_asc") {
+      filteredRows = [...filteredRows].sort((a, b) => ((Number(a.year) || 9999) - (Number(b.year) || 9999)) || b.totalCoded - a.totalCoded);
+    } else if (sortMode === "title") {
+      filteredRows = [...filteredRows].sort((a, b) => String(a.title || "").localeCompare(String(b.title || "")));
+    }
+
     return {
       columnMode: mode,
+      rowFilter,
+      sortMode,
       columns,
-      rows: normRows,
+      rows: filteredRows,
+      allRowsCount: allNormRows.length,
       summary: {
-        totalPapers: normRows.length,
+        totalPapers: allNormRows.length,
+        visibleCount: filteredRows.length,
+        codedSourcesCount,
+        uncodedNotesCount,
         totalCoded,
+        clusterCount: clusterSet.size,
+        supportingCount,
+        contrastingCount,
+        frontierCount,
+        maverickCount,
+        openGapTotal,
+        hydratedCount,
         retractedCount,
         warnCount,
         passCount,
+        maxCellCount,
+        slotTotals,
+        designCounts,
       },
     };
+  }
+
+  function renderSynthesisMatrixReadinessGaugeSVG(summary = {}, opts = {}) {
+    const isLight = opts && opts.theme === "light";
+    const total = Math.max(0, Number(summary.totalPapers || 0));
+    const coded = Math.max(0, Number(summary.codedSourcesCount || 0));
+    const pct = total > 0 ? Math.min(100, Math.max(0, Math.round((coded / total) * 100))) : 0;
+    const trackStroke = isLight ? "#cbd5e1" : "#1e293b";
+    const arcColor =
+      pct >= 75
+        ? isLight ? "#059669" : "#34d399"
+        : pct >= 40
+        ? isLight ? "#6d28d9" : "#a78bfa"
+        : isLight ? "#d97706" : "#fbbf24";
+    const valColor = isLight ? "#0f172a" : "#f8fafc";
+    const subColor = isLight ? "#475569" : "#94a3b8";
+
+    const cx = 56;
+    const cy = 50;
+    const r = 37;
+    const startAng = Math.PI;
+    const endAng = Math.PI + (pct / 100) * Math.PI;
+    const x1 = cx + r * Math.cos(startAng);
+    const y1 = cy + r * Math.sin(startAng);
+    const x2 = cx + r * Math.cos(endAng);
+    const y2 = cy + r * Math.sin(endAng);
+    const activeArc =
+      pct <= 0
+        ? ""
+        : `<path d="M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r} ${r} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="${arcColor}" stroke-width="6.5" stroke-linecap="round"/>`;
+    const needleAng = startAng + (pct / 100) * Math.PI;
+    const nx = cx + (r - 8) * Math.cos(needleAng);
+    const ny = cy + (r - 8) * Math.sin(needleAng);
+
+    return [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 68" width="112" height="68" role="img" aria-label="Synthesis Matrix Coverage ${pct}%">`,
+      `<path d="M ${(cx - r).toFixed(1)} ${cy} A ${r} ${r} 0 0 1 ${(cx + r).toFixed(1)} ${cy}" fill="none" stroke="${trackStroke}" stroke-width="6.5" stroke-linecap="round"/>`,
+      activeArc,
+      `<line x1="${cx}" y1="${cy}" x2="${nx.toFixed(1)}" y2="${ny.toFixed(1)}" stroke="${arcColor}" stroke-width="1.8" stroke-linecap="round" opacity="0.85"/>`,
+      `<circle cx="${cx}" cy="${cy}" r="3.2" fill="${arcColor}"/>`,
+      `<text x="${cx}" y="42" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14.5" font-weight="800" fill="${valColor}">${pct}%</text>`,
+      `<text x="${cx}" y="62" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="7.8" font-weight="800" letter-spacing="0.08em" fill="${subColor}">CODED COVERAGE</text>`,
+      `</svg>`,
+    ].join("");
+  }
+
+  function buildSynthesisMatrixRowsFromCorpus(corpus, offlineGraph, opts = {}) {
+    const safeCorpus = corpus && typeof corpus === "object" ? corpus : { sources: [], atoms: [] };
+    const sources = Array.isArray(safeCorpus.sources) ? safeCorpus.sources : [];
+    const atoms = Array.isArray(safeCorpus.atoms) ? safeCorpus.atoms : [];
+    const graph = offlineGraph && typeof offlineGraph === "object" ? offlineGraph : {};
+    const propMap = opts && opts.propertyMap ? opts.propertyMap : null;
+    const fieldOverrides = (opts && opts.fieldOverrides && typeof opts.fieldOverrides === "object") ? opts.fieldOverrides : {};
+    const auditByKey = (opts && opts.auditByKey && typeof opts.auditByKey === "object") ? opts.auditByKey : {};
+    const searchQuery = String((opts && opts.searchQuery) || "").trim().toLowerCase();
+
+    const kCluster = _aaResolveFmKey("cluster", propMap);
+    const kDesign = _aaResolveFmKey("studyDesign", propMap);
+    const kSampleN = _aaResolveFmKey("sampleN", propMap);
+    const kGaps = _aaResolveFmKey("openGaps", propMap);
+    const kMaverick = _aaResolveFmKey("maverick", propMap);
+
+    const clusterById = new Map();
+    for (const c of graph.communities || []) {
+      const label = c.label || c.clusterId || c.id || "";
+      for (const sid of c.memberSourceIds || c.sourceIds || []) {
+        if (sid) clusterById.set(sid, label);
+      }
+    }
+    const maverickSet = new Set(
+      (graph.mavericks || []).map((m) => (typeof m === "string" ? m : m && m.sourceId)).filter(Boolean)
+    );
+    const openGapCount = new Map();
+    for (const g of graph.openFrontiers || []) {
+      const sid = g && (g.sourceId || g.gapSourceId);
+      if (sid) openGapCount.set(sid, (openGapCount.get(sid) || 0) + 1);
+    }
+    for (const g of graph.gapMatches || []) {
+      if (g && g.status === "persistent-open-frontier" && g.gapSourceId && !openGapCount.has(g.gapSourceId)) {
+        openGapCount.set(g.gapSourceId, 1);
+      }
+    }
+
+    const atomsBySource = new Map();
+    for (const a of atoms) {
+      if (!a || !a.sourceId) continue;
+      if (!atomsBySource.has(a.sourceId)) atomsBySource.set(a.sourceId, []);
+      atomsBySource.get(a.sourceId).push(a);
+    }
+
+    const outRows = [];
+    for (const s of sources) {
+      if (!s || !s.sourceId) continue;
+      const myAtoms = atomsBySource.get(s.sourceId) || [];
+      const slotCounts = {};
+      const slotQuotes = {};
+      const quoteSnippets = [];
+
+      for (const a of myAtoms) {
+        const sn = String(a.slotNum || a.slot || "1");
+        slotCounts[sn] = (slotCounts[sn] || 0) + 1;
+        if (!slotQuotes[sn]) slotQuotes[sn] = [];
+        const txt = String(a.verbatimQuote || a.quote || a.text || "").trim();
+        if (txt) quoteSnippets.push(txt);
+        slotQuotes[sn].push({
+          atomId: a.atomId || "",
+          slotNum: sn,
+          slotName: a.slotName || "",
+          slotHex: a.slotHex || "",
+          text: txt,
+          quote: txt,
+          pageLabel: a.pageLabel || (a.locator && a.locator.pageLabel) || "",
+          userComment: a.userComment || "",
+          aiRationale: a.aiRationale || "",
+          zoteroPdfUri: (a.backlinks && a.backlinks.zoteroPdfUri) || "",
+          zoteroSelectUri: (a.backlinks && a.backlinks.zoteroSelectUri) || "",
+          zoteroAttachmentKey: (a.locator && a.locator.zoteroAttachmentKey) || "",
+          zoteroAnnotationKey: (a.locator && a.locator.zoteroAnnotationKey) || "",
+        });
+      }
+
+      const sm = (graph.sourceMetrics && graph.sourceMetrics[s.sourceId]) || {};
+      const clusterLbl = clusterById.get(s.sourceId) || "";
+      const designRaw = (s.methodProfile && s.methodProfile.designClass) || "";
+      const sampleRaw = s.methodProfile && s.methodProfile.sampleN != null && s.methodProfile.sampleN !== "" ? String(s.methodProfile.sampleN) : "";
+      const isMav = Boolean(sm.isMaverick || maverickSet.has(s.sourceId));
+      const openGapsNum = openGapCount.get(s.sourceId) || (Array.isArray(slotQuotes["7"]) ? slotQuotes["7"].length : 0);
+
+      const zKey = (s.zotero && s.zotero.parentKey) ? String(s.zotero.parentKey).toUpperCase() : "";
+      const ov = fieldOverrides[s.sourceId] || (zKey ? fieldOverrides[zKey] : null) || {};
+      const tagFields = extractMatrixFieldsFromTags(s.tags || []);
+      const readingTier = ov.readingTier !== undefined ? String(ov.readingTier) : tagFields.readingTier;
+      const prismaStatus = ov.prismaStatus !== undefined ? String(ov.prismaStatus) : tagFields.prismaStatus;
+      const stance = ov.stance !== undefined ? String(ov.stance) : tagFields.stance;
+
+      const extAudit = (zKey && auditByKey[zKey]) || auditByKey[s.sourceId] || "";
+      const auditHealth = String(extAudit || (s.auditHealth && s.auditHealth !== "healthy" ? s.auditHealth : "") || "");
+      const filePath =
+        (s.obsidian && s.obsidian.primaryNotePath) ||
+        (zKey ? `zotero://${(s.zotero && s.zotero.libPath) || "library"}/items/${zKey}` : s.sourceId);
+      const searchBlob = [
+        s.title,
+        s.displayAuthorYear,
+        s.citekey,
+        s.venue,
+        s.year,
+        clusterLbl,
+        designRaw,
+        ...(Array.isArray(s.tags) ? s.tags : []),
+        ...quoteSnippets,
+      ]
+        .filter(Boolean)
+        .join(" ");
+
+      if (searchQuery && !searchBlob.toLowerCase().includes(searchQuery)) {
+        continue;
+      }
+
+      outRows.push({
+        sourceId: s.sourceId,
+        filePath,
+        title: s.title || s.displayAuthorYear || "Untitled",
+        displayAuthorYear: s.displayAuthorYear || "",
+        venue: s.venue || "",
+        citekey: s.citekey || "",
+        year: s.year != null ? String(s.year) : "",
+        zotero: s.zotero || null,
+        obsidian: s.obsidian || null,
+        tags: Array.isArray(s.tags) ? s.tags.slice() : [],
+        readingTier,
+        prismaStatus,
+        stance,
+        auditHealth,
+        frontmatter: {},
+        inferredProps: {
+          [kCluster]: clusterLbl,
+          cluster: clusterLbl,
+          [kDesign]: designRaw && designRaw !== "unknown" ? designRaw : "",
+          studyDesign: designRaw && designRaw !== "unknown" ? designRaw : "",
+          [kSampleN]: sampleRaw,
+          [kGaps]: openGapsNum,
+          [kMaverick]: isMav,
+          maverick: isMav,
+        },
+        slotCounts,
+        slotQuotes,
+        searchText: searchBlob,
+      });
+    }
+    return outRows;
+  }
+
+  function formatSynthesisMatrixShareMarkdown(model, opts = {}) {
+    const m = model || { columnMode: "slots", columns: [], rows: [], summary: {} };
+    const scopeLabel = String((opts && opts.scopeLabel) || "Synthesis Matrix").trim();
+    const s = m.summary || {};
+    const mdCell = (v) => String(v == null ? "" : v).replace(/\|/g, "\\|").replace(/\r?\n+/g, " ").trim() || "—";
+    const modeNames = {
+      slots: "9-Slot Chromatic Matrix",
+      objectives: "Research Objectives Alignment",
+      properties: "Corpus Synthesis Dossier",
+      gaps: "Open Knowledge Gaps & Mavericks",
+      methodology: "Methodological Breakdown",
+    };
+    const lines = [
+      `# ${scopeLabel} — ${modeNames[m.columnMode] || "Synthesis Matrix"}`,
+      "",
+      `- **Corpus Telemetry:** ${s.codedSourcesCount || 0}/${s.totalPapers || 0} coded sources · ${s.totalCoded || 0} verbatim passages · ${s.clusterCount || 0} thematic clusters · ${s.frontierCount || 0} open frontiers/mavericks`,
+      `- **Epistemic Stance & Audit:** ${s.supportingCount || 0} supporting · ${s.contrastingCount || 0} contrasting · ${s.passCount || 0} L4 verified`,
+      "",
+    ];
+    const headers = ["Source", "Year", "Citekey", "Tier", "PRISMA", "Stance", ...m.columns.map((c) => c.label)];
+    lines.push(`| ${headers.map(mdCell).join(" | ")} |`);
+    lines.push(`| ${headers.map(() => "---").join(" | ")} |`);
+    for (const r of m.rows || []) {
+      const dynVals = m.columns.map((c) => {
+        const cell = (r.cells && r.cells[c.key]) || {};
+        if (c.kind === "gap_signal") {
+          return (cell.badges || []).map((b) => b.label).join(", ") || "—";
+        }
+        if (c.kind === "gap_excerpt") {
+          return cell.excerpt ? `“${cell.excerpt.slice(0, 140)}${cell.excerpt.length > 140 ? "…" : ""}”` : "—";
+        }
+        if (typeof cell.count === "number" && (c.kind === "slot" || c.kind === "objective" || c.kind === "slot_ref" || c.kind === "slot_multi" || c.kind === "gap_count")) {
+          return cell.count > 0 ? String(cell.count) : "·";
+        }
+        return cell.displayLabel || cell.value || "—";
+      });
+      const rowCells = [
+        r.title,
+        r.year || "—",
+        r.citekey ? `@${String(r.citekey).replace(/^@/, "")}` : "—",
+        resolveMatrixFieldDisplayMeta("readingTier", r.readingTier).label,
+        resolveMatrixFieldDisplayMeta("prisma_status", r.prismaStatus).label,
+        resolveMatrixFieldDisplayMeta("stance", r.stance).label,
+        ...dynVals,
+      ];
+      lines.push(`| ${rowCells.map(mdCell).join(" | ")} |`);
+    }
+    lines.push("");
+    return lines.join("\n");
   }
 
   // ── Sprint 2: Manual Cross-PDF Annotation-to-Annotation Links ─────────────
@@ -11337,7 +12260,10 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
     const text = isLight ? "#0f172a" : "#f8fafc";
     const muted = isLight ? "#475569" : "#94a3b8";
     const sources = (Array.isArray(corpus && corpus.sources) ? corpus.sources : []).slice();
-    const clusters = Array.isArray(offlineGraph && offlineGraph.clusters) ? offlineGraph.clusters : [];
+    const rawClusters = (Array.isArray(offlineGraph && offlineGraph.clusters) && offlineGraph.clusters.length)
+      ? offlineGraph.clusters
+      : (Array.isArray(offlineGraph && offlineGraph.communities) ? offlineGraph.communities : []);
+    const clusters = rawClusters;
     const edges = Array.isArray(offlineGraph && offlineGraph.discoveryEdges) ? offlineGraph.discoveryEdges : [];
     const slots = (corpus && corpus.taxonomy && Array.isArray(corpus.taxonomy.slots) && corpus.taxonomy.slots.length)
       ? corpus.taxonomy.slots
@@ -11360,12 +12286,12 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
       sourceCluster.set(s.sourceId, (m && m.clusterId && laneLabels.has(m.clusterId)) ? m.clusterId : laneClusterIds[0]);
     }
 
-    const W = 1200;
-    const padL = 220;
-    const padR = 50;
-    const padT = 84;
-    const laneH = 92;
-    const H = Math.max(320, padT + laneClusterIds.length * laneH + 74);
+    const W = 1240;
+    const padL = 236;
+    const padR = 112;
+    const padT = 88;
+    const laneH = 132;
+    const H = Math.max(380, padT + laneClusterIds.length * laneH + 76);
     const plotW = W - padL - padR;
 
     const xForYear = (yr) => {
@@ -11382,9 +12308,10 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
 
     laneClusterIds.forEach((cid, idx) => {
       const yTop = padT + idx * laneH;
-      const lbl = String(laneLabels.get(cid) || cid).slice(0, 28);
+      const fullLaneLbl = String(laneLabels.get(cid) || cid);
+      const lbl = fullLaneLbl.length > 30 ? `${fullLaneLbl.slice(0, 29)}…` : fullLaneLbl;
       parts.push(`<rect x="18" y="${yTop + 4}" width="${W - 36}" height="${laneH - 10}" rx="10" fill="${panel}" stroke="${border}" stroke-width="1"/>`);
-      parts.push(`<text x="32" y="${yTop + laneH / 2 + 4}" fill="${text}" font-family="Inter, sans-serif" font-size="12" font-weight="600">${xmlEscTimeline(lbl)}</text>`);
+      parts.push(`<text x="32" y="${yTop + laneH / 2 + 4}" fill="${text}" font-family="Inter, sans-serif" font-size="12" font-weight="600"><title>${xmlEscTimeline(fullLaneLbl)}</title>${xmlEscTimeline(lbl)}</text>`);
     });
 
     const tickStep = Math.max(1, Math.ceil(spanY / 8));
@@ -11394,17 +12321,69 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
       parts.push(`<text x="${tx}" y="${H - 26}" fill="${muted}" font-family="Inter, sans-serif" font-size="11" text-anchor="middle">${y}</text>`);
     }
 
-    const posById = new Map();
-    const laneCount = new Map();
-    for (const s of sources) {
+    // Group sources by (lane, year) so same-year and adjacent-year nodes stagger cleanly above/below with leader lines
+    const laneYearBuckets = new Map();
+    const sortedForTimeline = sources.slice().sort((a, b) => (Number(a.year) || minY) - (Number(b.year) || minY) || String(a.sourceId).localeCompare(String(b.sourceId)));
+    for (const s of sortedForTimeline) {
       const cid = sourceCluster.get(s.sourceId);
+      const yr = Number.isFinite(Number(s.year)) ? Number(s.year) : minY;
+      const bKey = `${cid}::${yr}`;
+      if (!laneYearBuckets.has(bKey)) laneYearBuckets.set(bKey, []);
+      laneYearBuckets.get(bKey).push(s);
+    }
+
+    const posById = new Map();
+    const laneYearStepParity = new Map();
+    for (const [bKey, bucket] of laneYearBuckets.entries()) {
+      const cid = bKey.split("::")[0];
       const lIdx = Math.max(0, laneClusterIds.indexOf(cid));
-      const seenInLane = laneCount.get(cid) || 0;
-      laneCount.set(cid, seenInLane + 1);
-      const x = xForYear(Number(s.year));
-      const yOff = ((seenInLane % 3) - 1) * 16;
-      const y = padT + lIdx * laneH + laneH / 2 + yOff;
-      posById.set(s.sourceId, { x, y, s });
+      const yMid = padT + lIdx * laneH + laneH / 2;
+      const parity = laneYearStepParity.get(cid) || 0;
+      laneYearStepParity.set(cid, parity + 1);
+      const k = bucket.length;
+
+      bucket.forEach((s, idx) => {
+        const baseX = xForYear(Number(s.year));
+        let x = baseX;
+        let y = yMid;
+        let labelY = yMid + 22;
+        let labelX = baseX;
+        let anchor = "middle";
+        let hasLeader = false;
+
+        if (k === 1) {
+          const placeAbove = parity % 2 === 1;
+          y = yMid + (placeAbove ? -7 : 7);
+          labelY = placeAbove ? y - 16 : y + 23;
+          labelX = x;
+          hasLeader = true;
+        } else if (k === 2) {
+          const isTop = idx === 0;
+          x = baseX + (isTop ? -9 : 9);
+          y = yMid + (isTop ? -17 : 17);
+          labelY = isTop ? y - 17 : y + 24;
+          labelX = x;
+          hasLeader = true;
+        } else {
+          const spread = Math.min(26, Math.floor((laneH - 54) / Math.max(1, k - 1)));
+          const rel = idx - (k - 1) / 2;
+          x = baseX + rel * 11;
+          y = yMid + rel * spread;
+          if (idx === 0) {
+            labelY = y - 16;
+            labelX = x;
+          } else if (idx === k - 1) {
+            labelY = y + 23;
+            labelX = x;
+          } else {
+            labelY = y + 4;
+            labelX = x + 15;
+            anchor = "start";
+          }
+          hasLeader = true;
+        }
+        posById.set(s.sourceId, { x, y, labelX, labelY, anchor, hasLeader, s });
+      });
     }
 
     for (const e of edges) {
@@ -11418,7 +12397,8 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
       parts.push(`<path d="M ${pA.x.toFixed(1)} ${pA.y.toFixed(1)} Q ${mx} ${my} ${pB.x.toFixed(1)} ${pB.y.toFixed(1)}" fill="none" stroke="${col}" stroke-width="1.6" stroke-dasharray="5,4" opacity="0.72"/>`);
     }
 
-    for (const { x, y, s } of posById.values()) {
+    const maxLabelLen = opts.fullLabels ? 40 : 32;
+    for (const { x, y, labelX, labelY, anchor, hasLeader, s } of posById.values()) {
       let domHex = "#38bdf8";
       let bestCnt = -1;
       for (const [k, v] of Object.entries(s.slotCounts || {})) {
@@ -11427,13 +12407,24 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
           domHex = slotHex.get(String(k)) || "#38bdf8";
         }
       }
+      const fullAuthorYr = String(s.displayAuthorYear || s.title || s.sourceId).trim();
+      const fullTip = s.title && s.title !== fullAuthorYr ? `${fullAuthorYr} — ${s.title}` : fullAuthorYr;
+      const shortLbl = fullAuthorYr.length > maxLabelLen ? `${fullAuthorYr.slice(0, maxLabelLen - 1)}…` : fullAuthorYr;
+      parts.push(`<g class="tct-tl-node"><title>${xmlEscTimeline(fullTip)}</title>`);
+      if (hasLeader) {
+        const lStartY = labelY < y ? y - 9.5 : (anchor === "start" ? y : y + 9.5);
+        const lStartX = anchor === "start" ? x + 9.5 : x;
+        const lEndY = labelY < y ? labelY + 4 : (anchor === "start" ? y : labelY - 10);
+        const lEndX = anchor === "start" ? labelX - 3 : labelX;
+        parts.push(`<line x1="${lStartX.toFixed(1)}" y1="${lStartY.toFixed(1)}" x2="${lEndX.toFixed(1)}" y2="${lEndY.toFixed(1)}" stroke="${muted}" stroke-width="0.9" stroke-opacity="0.58"/>`);
+      }
       const isRetracted = String(s.auditHealth || "").toLowerCase() === "retracted";
       if (isRetracted) {
         parts.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="13" fill="none" stroke="#EF4444" stroke-width="2"/>`);
       }
       parts.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="8.5" fill="${domHex}" stroke="${panel}" stroke-width="2"/>`);
-      const shortLbl = String(s.displayAuthorYear || s.title || s.sourceId).slice(0, 20);
-      parts.push(`<text x="${x.toFixed(1)}" y="${(y + 20).toFixed(1)}" fill="${text}" font-family="Inter, sans-serif" font-size="9.5" text-anchor="middle">${xmlEscTimeline(shortLbl)}</text>`);
+      parts.push(`<text x="${labelX.toFixed(1)}" y="${labelY.toFixed(1)}" fill="${text}" font-family="Inter, sans-serif" font-size="10" font-weight="550" text-anchor="${anchor}">${xmlEscTimeline(shortLbl)}</text>`);
+      parts.push(`</g>`);
     }
 
     parts.push(`<text x="28" y="${H - 10}" fill="${muted}" font-family="Inter, sans-serif" font-size="10.5">● Dominant taxonomy slot · Yellow dashed: Swanson A-B-C bridge · Magenta dashed: Gap→Finding resolution · Red ring: Retracted</text>`);
@@ -11751,7 +12742,17 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
     exportCorpusMatrixCSV,
     buildFrontmatterHydrationMap,
     exportObsidianBaseYAML,
+    upgradeLegacyConstellationBaseYAML,
+    formatStudyDesignMeta,
+    normalizeExtractedPageLabel,
+    extractMatrixFieldsFromTags,
+    matrixFieldValueToZoteroTag,
+    isMatrixManagedZoteroTag,
+    resolveMatrixFieldDisplayMeta,
     buildBasesSynthesisMatrixModel,
+    buildSynthesisMatrixRowsFromCorpus,
+    renderSynthesisMatrixReadinessGaugeSVG,
+    formatSynthesisMatrixShareMarkdown,
     nextMatrixFieldCycleValue,
     classifyEdgeStance,
     parseManualAnnotationLinks,

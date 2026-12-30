@@ -2,6 +2,10 @@
 
 All notable changes to **Taxonomy Constellation for Zotero 7–10** (`zotero-taxonomy-constellation@asstrole`) are documented in this file.
 
+## [1.6.9] - 2026-12-31
+
+- New standalone native Zotero 5-Lens Synthesis Matrix workspace (live 2-way #tier/*, #prisma/*, #stance/* tag persistence, Readiness SVG gauge, .md/.csv/.base export, printed-journal page-offset PDF jumps, Dual-Open Passage Inspector) plus Constellation Avionics overhaul (collision-free labels, staggered Timeline Lightbox, 3-era Drift, persistent drawer tabs, Dual-Open quote cards, live Dark/Light watcher).
+
 ## [1.6.8] - 2026-12-30
 
 - Universal [🛒] Share Kit 8-stage Coverage Annunciator & 2x2 Cockpit Bridge, itemized 00_Contents.md reader's guide, 88vh auto-fit Chart Lightbox with Escape & FilePicker saves, and live colorScheme Light-Mode sync.
