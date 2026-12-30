@@ -2,6 +2,10 @@
 
 All notable changes to **Taxonomy Constellation for Zotero 7–10** (`zotero-taxonomy-constellation@asstrole`) are documented in this file.
 
+## [1.6.6] - 2026-12-29
+
+- Avionics Suite Doctor (F4) pre-flight annunciator & rule headers, live Light-Mode status bar sync, and Battery 05 Share Kit IRB fixes.
+
 ## [1.6.5] - 2026-12-29
 
 - **Universal 2-Compartment `[🛒]` Atelier Cart Drawer (`🎁 Colleague Share Kit` | `📸 Diagnostic Snaps`):** Upgraded the top-right `[🛒 N]` header cart across all 17 UI plugins into a dual-compartment visual workbench with strict egress isolation, emerald-cyan Share Kit pulse cues, inline SVG/snippet previews, `👁️ Visual Peek` lightbox, pure-JS `.zip` export (`00_SHARE_KIT_MANIFEST.md`), fail-closed `IRB Shield` path & schema blocking, standalone cold-start operation without `Taxonomy Triage`, and bidirectional `Command Center → Share Kit` sync.
