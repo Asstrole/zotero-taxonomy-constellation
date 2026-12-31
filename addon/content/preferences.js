@@ -1,5 +1,5 @@
 /* Taxonomy Constellation for Zotero 7+ — Preferences Pane Controller (MIT) */
-/* global Zotero, window, document */
+/* global Zotero, window, document, AporiaPipelineGuideZotero */
 "use strict";
 
 window.TaxonomyConstellationPrefs = {
@@ -165,7 +165,7 @@ window.TaxonomyConstellationPrefs = {
 
     for (const c of status.companions || []) {
       const pill = document.createElementNS(NS, "span");
-      pill.className = `tct-suite-pill${c.active ? " is-active" : ""}`;
+      pill.className = `aa-lcd-readout tct-suite-pill${c.active ? " is-active" : ""}`;
       pill.setAttribute("title", c.tooltip || c.label);
       const dot = document.createElementNS(NS, "span");
       dot.className = "tct-suite-dot";
@@ -186,19 +186,16 @@ window.TaxonomyConstellationPrefs = {
     if (row) row.hidden = !api.isAtelierUnlocked();
     const cur = String(Zotero.Prefs.get(this.PREF + "mural.theme", true) || "dark");
     const opts = api.getMuralThemeOptions(cur);
-    let popup = sel.menupopup || sel.querySelector("menupopup");
-    if (!popup) {
-      popup = document.createXULElement("menupopup");
-      sel.appendChild(popup);
+    const validCur = opts.some(([v]) => v === cur) ? cur : "dark";
+    if (typeof sel.setAvionicsOptions === "function") {
+      sel.setAvionicsOptions(
+        opts.map(([val, lbl]) => ({ value: val, label: lbl })),
+        validCur
+      );
+      return;
     }
-    while (popup.firstChild) popup.removeChild(popup.firstChild);
-    for (const [val, lbl] of opts) {
-      const mi = document.createXULElement("menuitem");
-      mi.setAttribute("value", val);
-      mi.setAttribute("label", lbl);
-      popup.appendChild(mi);
-    }
-    sel.value = opts.some(([v]) => v === cur) ? cur : "dark";
+    sel.setAttribute("data-aa-options", opts.map(([val, lbl]) => `${val}::${lbl}`).join("||"));
+    sel.setAttribute("data-aa-value", validCur);
   },
 
   renderPaletteTable() {

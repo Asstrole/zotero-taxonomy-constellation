@@ -9,8 +9,10 @@
     #tct-prefpane .tct-suite-strip { display: flex; flex-direction: column; gap: 7px; margin-block: 4px 10px; padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(56, 189, 248, 0.38); background: rgba(14, 165, 233, 0.08); }
     #tct-prefpane .tct-suite-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
     #tct-prefpane .tct-suite-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-    #tct-prefpane .tct-suite-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: 0.88em; font-weight: 600; border: 1px solid rgba(128, 128, 128, 0.35); background: rgba(128, 128, 128, 0.10); }
+    #tct-prefpane .tct-suite-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2.5px 7.5px; border-radius: 4.5px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10.6px; font-weight: 700; font-variant-numeric: tabular-nums; border: 1px solid rgba(148, 163, 184, 0.26); background: rgba(7, 11, 20, 0.55); cursor: default; }
+    #tct-prefpane[data-aa-theme="light"] .tct-suite-pill { background: #f1f5f9; border-color: #cbd5e1; color: #1e293b; }
     #tct-prefpane .tct-suite-pill.is-active { border-color: rgba(52, 211, 153, 0.55); background: rgba(16, 185, 129, 0.14); }
+    #tct-prefpane[data-aa-theme="light"] .tct-suite-pill.is-active { border-color: #10b981; background: #ecfdf5; color: #064e3b; }
     #tct-prefpane .tct-suite-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: rgba(148, 163, 184, 0.65); }
     #tct-prefpane .tct-suite-pill.is-active .tct-suite-dot { background: #22c55e; box-shadow: 0 0 5px rgba(34, 197, 94, 0.75); }
     #tct-prefpane .tct-suite-provider { font-size: 0.88em; opacity: 0.85; }
@@ -22,7 +24,7 @@
     #tct-prefpane input.tct-name { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
     #tct-prefpane input.tct-label { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
     #tct-prefpane input.tct-key { flex: 1 1 14em; width: auto; max-width: 100%; min-width: 10em; box-sizing: border-box; }
-    #tct-prefpane input[type="text"], #tct-prefpane input[type="password"], #tct-prefpane menulist { max-width: 100%; min-width: 0; box-sizing: border-box; }
+    #tct-prefpane input[type="text"], #tct-prefpane input[type="password"] { max-width: 100%; min-width: 0; box-sizing: border-box; }
     #tct-prefpane .tct-provider-block { margin-block: 4px; padding: 6px 8px; border-radius: 5px; border: 1px solid rgba(128, 128, 128, 0.25); }
     #tct-prefpane .tct-dot { display: inline-block; width: 9px; height: 9px; border-radius: 999px; margin-right: 4px; vertical-align: middle; }
     @keyframes tctPrefPrismatic {
@@ -73,12 +75,10 @@
     <label><html:h2>Semantic Taxonomy Palette (9 True-Color Slots)</html:h2></label>
     <html:div class="tct-row">
       <label value="Palette source:"/>
-      <menulist id="tct-pref-palette-source" preference="extensions.taxonomy-constellation.palette.source" native="true">
-        <menupopup>
-          <menuitem value="auto" label="Auto-inherit from Note-Taker / Taxonomy Triage (recommended)"/>
-          <menuitem value="own" label="Use custom Constellation palette below"/>
-        </menupopup>
-      </menulist>
+      <html:div id="tct-pref-palette-source" class="aa-zavio-slot"
+                data-aa-pref="extensions.taxonomy-constellation.palette.source"
+                data-aa-heading="Palette Source"
+                data-aa-options="auto::Auto-inherit from Note-Taker / Taxonomy Triage (recommended)||own::Use custom Constellation palette below"></html:div>
       <button id="tct-pref-reset-palette" label="Reset Defaults"/>
     </html:div>
     <html:div id="tct-pref-palette-hint" class="tct-hint"></html:div>
@@ -100,19 +100,15 @@
     <label><html:h2>Canvas, Panoramic Murals, Atelier Themes &amp; Studio Focus Chime</html:h2></label>
     <html:div class="tct-row">
       <label value="Default canvas appearance:"/>
-      <menulist preference="extensions.taxonomy-constellation.canvas.theme" native="true">
-        <menupopup>
-          <menuitem value="dark" label="Eye-Safe OLED Near-Black (#05070a)"/>
-          <menuitem value="light" label="Archival Light Paper"/>
-        </menupopup>
-      </menulist>
+      <html:div id="tct-pref-canvas-theme" class="aa-zavio-slot"
+                data-aa-pref="extensions.taxonomy-constellation.canvas.theme"
+                data-aa-heading="Default Canvas Appearance"
+                data-aa-options="auto::Follow Zotero Appearance (Auto)||dark::Eye-Safe OLED Near-Black (#05070a)||light::Archival Light Paper"></html:div>
       <label value="Default Panoramic Mural theme:"/>
-      <menulist id="tct-pref-mural-theme" preference="extensions.taxonomy-constellation.mural.theme" native="true">
-        <menupopup>
-          <menuitem value="dark" label="Dark OLED Canvas (#05070a)"/>
-          <menuitem value="light" label="Light Archival Paper"/>
-        </menupopup>
-      </menulist>
+      <html:div id="tct-pref-mural-theme" class="aa-zavio-slot"
+                data-aa-pref="extensions.taxonomy-constellation.mural.theme"
+                data-aa-heading="Default Panoramic Mural Theme"
+                data-aa-options="dark::Dark OLED Canvas (#05070a)||light::Light Archival Paper"></html:div>
     </html:div>
     <html:div id="tct-pref-atelier-row" class="tct-row" hidden="true">
       <checkbox id="tct-pref-atelier-show" label="✨ Show unlocked Atelier Collector Mural themes (Cyanotype · Parchment · Bauhaus · Synthwave)" preference="extensions.taxonomy-constellation.atelier.showThemes" native="true"/>
@@ -155,24 +151,19 @@
     </html:div>
     <html:div class="tct-row">
       <label value="LLM credentials source:"/>
-      <menulist id="tct-pref-llm-source" preference="extensions.taxonomy-constellation.llm.source" native="true">
-        <menupopup>
-          <menuitem value="inherit" label="Inherit from Taxonomy Triage (recommended)"/>
-          <menuitem value="custom" label="Use custom Constellation provider settings below"/>
-        </menupopup>
-      </menulist>
+      <html:div id="tct-pref-llm-source" class="aa-zavio-slot"
+                data-aa-pref="extensions.taxonomy-constellation.llm.source"
+                data-aa-heading="LLM Credentials Source"
+                data-aa-options="inherit::Inherit from Taxonomy Triage (recommended)||custom::Use custom Constellation provider settings below"></html:div>
     </html:div>
 
     <html:div id="tct-pref-custom-llm-wrap">
       <html:div class="tct-row">
         <label value="AI provider:"/>
-        <menulist id="tct-pref-provider" preference="extensions.taxonomy-constellation.provider" native="true">
-          <menupopup>
-            <menuitem value="gemini" label="Google Gemini API (BYOK)"/>
-            <menuitem value="anthropic" label="Anthropic Claude API (BYOK)"/>
-            <menuitem value="openai" label="OpenAI-compatible / Local Ollama / LM Studio"/>
-          </menupopup>
-        </menulist>
+        <html:div id="tct-pref-provider" class="aa-zavio-slot"
+                  data-aa-pref="extensions.taxonomy-constellation.provider"
+                  data-aa-heading="Optional AI Provider"
+                  data-aa-options="gemini::Google Gemini API (BYOK)||anthropic::Anthropic Claude API (BYOK)||openai::OpenAI-compatible / Local Ollama / LM Studio"></html:div>
       </html:div>
       <html:div id="tct-pref-blk-gemini" class="tct-provider-block">
         <html:div class="tct-row">

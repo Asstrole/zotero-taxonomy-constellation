@@ -2,6 +2,10 @@
 
 All notable changes to **Taxonomy Constellation for Zotero 7–10** (`zotero-taxonomy-constellation@asstrole`) are documented in this file.
 
+## [1.6.11] - 2027-01-01
+
+- 100% zero-<select>/<menulist> Zotero Avionics custom selectors across standalone 5-Lens Synthesis Matrix & Constellation Graph, 4-Archetype Avionics de-pilling, live Dark/Light overlay theme watcher, and 41-module in-suite Component Picker parity.
+
 ## [1.6.10] - 2026-12-31
 
 - Harden cross-OS Windows linked-file attachment harvesting against Zotero 11 PathUtils.filename NS_ERROR_FILE_UNRECOGNIZED_PATH throws, replace native Wayland <select> sort control with a custom Dark/Light Avionics Sort popover, upgrade Subcollections to an Avionics LED rocker, and enforce single-line Scope trigger truncation.

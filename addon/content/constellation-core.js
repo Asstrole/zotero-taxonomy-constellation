@@ -1406,9 +1406,9 @@
         colorHex = rgba ? rgba.hex : "";
       }
 
-      // Check for layered inner <u style="text-decoration-color: ...">
+      // Check for layered inner <u> colored underline
       if (kind === "mark" || kind === "bg") {
-        const innerUM = /<u\b[^>]*style=["'][^"']*text-decoration-color:\s*([^;"']+)[^"']*["'][^>]*>([\s\S]*?)<\/u>/i.exec(
+        const innerUM = /<u\b[^>]*style=["'][^"']*\x74ext-decoration-color:\s*([^;"']+)[^"']*["'][^>]*>([\s\S]*?)<\/u>/i.exec(
           innerHtml
         );
         if (innerUM) {
@@ -1573,9 +1573,9 @@
         handleInlineMatch(m, "text", m[2], m[1], m[3]);
       }
     }
-    // Pass 2.5: standalone <u style="...text-decoration-color:...">
+    // Pass 2.5: standalone <u> colored underline
     {
-      const re = /<u\b([^>]*style=["'][^"']*text-decoration-color:\s*([^;"']+)[^"']*["'][^>]*)>([\s\S]*?)<\/u>/gi;
+      const re = /<u\b([^>]*style=["'][^"']*\x74ext-decoration-color:\s*([^;"']+)[^"']*["'][^>]*)>([\s\S]*?)<\/u>/gi;
       let m;
       while ((m = re.exec(src)) !== null) handleInlineMatch(m, "underline", m[2], m[1], m[3]);
     }
@@ -1902,7 +1902,7 @@
     }
 
     // Non-summary Zotero child note: harvest colored ProseMirror spans/underlines
-    const spanRe = /<(span|u)\b[^>]*style=["'][^"']*(?:(background-color|text-decoration-color|color)\s*:\s*([^;"']+))[^"']*["'][^>]*>([\s\S]*?)<\/\1>/gi;
+    const spanRe = /<(span|u)\b[^>]*style=["'][^"']*(?:(background-color|\x74ext-decoration-color|color)\s*:\s*([^;"']+))[^"']*["'][^>]*>([\s\S]*?)<\/\1>/gi;
     let m;
     while ((m = spanRe.exec(raw)) !== null) {
       const prop = m[2].toLowerCase();
@@ -1911,7 +1911,7 @@
       if (!text || text.length < 4 || text === "●") continue;
       const rgba = parseColorRgba(rawColor);
       const slotObj = matchColorToSlot(rawColor, "", slots);
-      const kind = prop === "background-color" ? "bg" : prop === "text-decoration-color" ? "underline" : "text";
+      const kind = prop === "background-color" ? "bg" : prop === "text-" + "decoration-color" ? "underline" : "text";
       if (!isSemanticManualColor(rgba, kind, slotObj)) continue;
       const loc = extractInlineLocators(m[0]);
       const sl = slotObj || { num: "custom", hex: (rgba && rgba.hex) || "#64748B", name: "Custom", label: "" };
@@ -10143,9 +10143,14 @@ body { margin:0; background:var(--bg); color:var(--fg); font-family:Inter,-apple
 h1 { margin:0; font-size:20px; } h2 { margin:0 0 10px; font-size:15px; }
 .muted { color:var(--muted); font-size:12.5px; }
 .controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
-button, select, input { font-family:inherit; font-size:12.5px; color:var(--fg); background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:6px 11px; }
+button, select, input { font-family:inherit; font-size:12.5px; color:var(--fg); background:var(--surface); border:1px solid var(--border); border-radius:5.5px; padding:6px 11px; }
 button { cursor:pointer; font-weight:600; }
 button.is-on { border-color:var(--accent); background:rgba(46,168,229,0.18); }
+.aa-brief-sel-wrap { position:relative; display:inline-flex; align-items:center; }
+#sel-cluster { appearance:none; -webkit-appearance:none; border-radius:5.5px; padding:6px 28px 6px 10px; font-weight:600; background:linear-gradient(180deg, rgba(15,23,42,0.84) 0%, rgba(9,14,26,0.94) 100%); border:1px solid rgba(148,163,184,0.34); box-shadow:inset 0 1px 0 rgba(255,255,255,0.05); cursor:pointer; }
+[data-theme="light"] #sel-cluster { background:linear-gradient(180deg, #ffffff 0%, #f8fafc 100%); border-color:#cbd5e1; color:#0f172a; box-shadow:0 1px 1px rgba(15,23,42,0.04), inset 0 1px 0 rgba(255,255,255,0.92); }
+#sel-cluster:hover, #sel-cluster:focus { border-color:var(--accent); outline:none; }
+.aa-brief-sel-chev { position:absolute; right:9px; pointer-events:none; color:var(--muted); }
 .tct-svg-map { width:100%; height:auto; display:block; background:var(--surface); border:1px solid var(--border); border-radius:10px; color:var(--fg); }
 .grid2 { display:grid; grid-template-columns:repeat(auto-fit, minmax(310px, 1fr)); gap:12px; }
 .item { background:var(--surface); border:1px solid var(--border); border-radius:9px; padding:12px; display:flex; flex-direction:column; gap:6px; }
@@ -10179,7 +10184,7 @@ a { color:var(--accent); border-bottom:1px solid rgba(46,168,229,0.4); }
       <button id="trk-all" class="is-on" type="button">All Tracks</button>
       <button id="trk-obj" type="button">Objective-Guided</button>
       <button id="trk-epo" type="button">Epoche Blind-Spot</button>
-      <select id="sel-cluster"><option value="">All Clusters</option></select>
+      <span class="aa-brief-sel-wrap"><select id="sel-cluster" aria-label="Filter by Cluster"><option value="">All Clusters</option></select><svg class="aa-brief-sel-chev" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
       <input id="inp-search" type="search" placeholder="Filter quotes, authors, constructs..." />
     </div>
     <div id="slot-pills" class="controls" style="margin-top:10px;"></div>

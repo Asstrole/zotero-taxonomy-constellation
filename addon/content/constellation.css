@@ -1351,7 +1351,7 @@ window#tct-constellation-window {
 }
 
 .tct-modal-card {
-  width: min(620px, 94vw);
+  width: min(680px, 94vw);
   max-height: 86vh;
   overflow-y: auto;
   display: flex;
@@ -1368,17 +1368,65 @@ window#tct-constellation-window {
 
 .tct-modal-head {
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding-bottom: 8px;
+  padding-bottom: 10px;
   border-bottom: 1px solid var(--border);
+}
+
+.tct-modal-head-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.tct-modal-head-right {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex-shrink: 0;
 }
 
 .tct-modal-head h3 {
   margin: 0;
   font-size: 15px;
-  color: var(--fg-strong);
+  line-height: 1.2;
+}
+
+button.tct-modal-close-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+.tct-avio-full {
+  width: 100%;
+  margin-top: 5px;
+}
+
+button.tct-btn.is-stage-outline {
+  border-radius: 5.5px;
+  border: 1px solid rgba(167, 139, 250, 0.56);
+  background: rgba(124, 58, 237, 0.14);
+  color: #ddd6fe;
+}
+
+[data-theme="light"] button.tct-btn.is-stage-outline {
+  border-color: rgba(109, 40, 217, 0.44);
+  background: rgba(124, 58, 237, 0.08);
+  color: #5b21b6;
+}
+
+button.tct-btn.is-stage-outline:hover {
+  border-color: #a78bfa;
+  background: rgba(124, 58, 237, 0.25);
 }
 
 .tct-status-toast {

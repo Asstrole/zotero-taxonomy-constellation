@@ -782,8 +782,13 @@
   // ── 5. Suite Health Strip & Zotero.ResearcherSuiteRegistry ──────────────────
 
   function getSuiteHealthStatus() {
+    const lsActive = Boolean(Zotero.LibrarySentinel);
     const ntActive = Boolean(Zotero.TaxonomyNotetaker);
+    const qsActive = Boolean(Zotero.QualitativeStudio);
     const tptActive = Boolean(Zotero.TaxonomyTriage);
+    const elActive = Boolean(Zotero.EvidenceLoom);
+    const cpActive = Boolean(Zotero.CitationProvenance);
+    const aoActive = Boolean(Zotero.AtelierOrganon);
     const cfg = getLlmConfig();
     const providerSummary =
       cfg.provider === "anthropic"
@@ -794,13 +799,31 @@
     return {
       companions: [
         {
+          id: "sentinel",
+          label: "Library Sentinel",
+          active: lsActive,
+          version: Zotero.LibrarySentinel?.version || "",
+          tooltip: lsActive
+            ? "L0 · Zotero Library Sentinel active (APA 7 casing, preprint reconciliation & metadata hygiene)"
+            : "Optional L0 companion for offline Zotero metadata, DOI & attachment hygiene",
+        },
+        {
           id: "notetaker",
           label: "Note-Taker",
           active: ntActive,
           version: Zotero.TaxonomyNotetaker?.version || "",
           tooltip: ntActive
-            ? "Zotero Taxonomy Note-Taker active (live 9-slot palette & Summary Cards)"
-            : "Optional Layer 1 companion for Alt+1..9 note coding & Zing selection bar",
+            ? "L1 · Zotero Taxonomy Note-Taker active (live 9-slot palette & Summary Cards)"
+            : "Optional L1 companion for Alt+1..9 note coding & Zing selection bar",
+        },
+        {
+          id: "qualitative-studio",
+          label: "Qualitative Studio",
+          active: qsActive,
+          version: Zotero.QualitativeStudio?.version || "",
+          tooltip: qsActive
+            ? "L1.5 · Zotero Qualitative Studio active (CAQDAS codebook, transcript waveform coder & local IRB Shield)"
+            : "Optional L1.5 companion for empirical coding, inter-coder agreement & local IRB Shield",
         },
         {
           id: "triage",
@@ -808,15 +831,42 @@
           active: tptActive,
           version: Zotero.TaxonomyTriage?.version || "",
           tooltip: tptActive
-            ? "Zotero Taxonomy Triage active (Command Center, armed Track A Objectives & shared BYOK credentials)"
-            : "Optional Layer 2 companion for AI PDF & Note triage, Visual Books & Aporia Atelier Command Center",
+            ? "L2 · Zotero Taxonomy Triage active (Command Center, armed Track A Objectives & shared BYOK credentials)"
+            : "Optional L2 companion for AI PDF & Note triage, Visual Books & Aporia Atelier Command Center",
         },
         {
           id: "constellation",
           label: "Constellation",
           active: true,
           version: addonVersion,
-          tooltip: "Zotero Taxonomy Constellation active (Layer 3 cross-corpus discovery & panoramic murals)",
+          tooltip: "L3 · Zotero Taxonomy Constellation active (cross-corpus discovery, Synthesis Matrix & panoramic murals)",
+        },
+        {
+          id: "evidence-loom",
+          label: "Evidence Loom",
+          active: elActive,
+          version: Zotero.EvidenceLoom?.version || "",
+          tooltip: elActive
+            ? "L3.5 · Zotero Evidence Loom active (evidence cart weaving, N_eff meters & OOXML/LaTeX/Typst compiler)"
+            : "Optional L3.5 companion for manuscript evidence weaving, readiness meters & R&R rebuttal matrix",
+        },
+        {
+          id: "citation-provenance",
+          label: "Citation Provenance",
+          active: cpActive,
+          version: Zotero.CitationProvenance?.version || "",
+          tooltip: cpActive
+            ? "L4 · Zotero Citation Provenance active (verbatim quote, page locator & retraction integrity audit)"
+            : "Optional L4 companion for draft citation verification & retraction checks",
+        },
+        {
+          id: "atelier-organon",
+          label: "Atelier Organon",
+          active: aoActive,
+          version: Zotero.AtelierOrganon?.version || "",
+          tooltip: aoActive
+            ? "L5 · Zotero Atelier Organon active (citation-grounded AI Workbench & 7-Block Visual Blueprint Studio)"
+            : "Optional L5 companion for grounded AI synthesis threads & Blueprint Studio",
         },
       ],
       providerSummary: `${providerSummary}${cfg.source === "taxonomy-triage" ? " · Inherited" : ""}`,
