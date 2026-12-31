@@ -41,6 +41,47 @@
     return "";
   }
 
+  function safeAttachmentFilename(item) {
+    if (!item) return "";
+    try {
+      const fn = item.attachmentFilename;
+      if (typeof fn === "string" && fn) return fn;
+    } catch (_) {
+      // Zotero's built-in attachmentFilename getter calls PathUtils.filename(attachmentPath)
+      // on linked files (linkMode === 2), which throws NS_ERROR_FILE_UNRECOGNIZED_PATH on
+      // Linux/macOS when syncing or migrating Windows drive-letter paths (e.g. "C:\\Archive\\...").
+    }
+    try {
+      const rawPath = typeof item.attachmentPath === "string" ? item.attachmentPath : "";
+      if (rawPath) {
+        const stripped = rawPath.replace(/^(?:attachments|storage):/i, "");
+        const leaf = stripped.split(/[/\\]/).filter(Boolean).pop();
+        if (leaf) return leaf;
+      }
+    } catch (_) {}
+    if (typeof item.filename === "string" && item.filename) return item.filename;
+    return "";
+  }
+
+  function safeAttachmentContentType(item) {
+    if (!item) return "";
+    try {
+      return String(item.attachmentContentType || item.contentType || "");
+    } catch (_) {
+      return String(item.contentType || "");
+    }
+  }
+
+  function safeGetNoteHtml(noteItem) {
+    if (!noteItem) return "";
+    if (typeof noteItem.getNote === "function") {
+      try {
+        return String(noteItem.getNote() || "");
+      } catch (_) {}
+    }
+    return String(noteItem.note || "");
+  }
+
   function getItemTypeName(item, zotero) {
     if (!item) return "";
     if (typeof item.itemType === "string" && item.itemType) return item.itemType;
@@ -49,9 +90,11 @@
         return String(zotero.ItemTypes.getName(item.itemTypeID) || "");
       } catch (_) {}
     }
-    if (typeof item.isAnnotation === "function" && item.isAnnotation()) return "annotation";
-    if (typeof item.isAttachment === "function" && item.isAttachment()) return "attachment";
-    if (typeof item.isNote === "function" && item.isNote()) return "note";
+    try {
+      if (typeof item.isAnnotation === "function" && item.isAnnotation()) return "annotation";
+      if (typeof item.isAttachment === "function" && item.isAttachment()) return "attachment";
+      if (typeof item.isNote === "function" && item.isNote()) return "note";
+    } catch (_) {}
     return "document";
   }
 
@@ -179,7 +222,7 @@
   function isExcludedStandaloneNote(noteItem) {
     const tags = getTagsList(noteItem).map((t) => String(t.tag || "").toLowerCase().trim());
     if (tags.some((t) => EXCLUDED_STANDALONE_NOTE_TAGS.has(t))) return true;
-    const html = typeof noteItem?.getNote === "function" ? String(noteItem.getNote() || "") : String(noteItem?.note || "");
+    const html = safeGetNoteHtml(noteItem);
     if (/data-tct-report=["']1["']|data-tpt-batch-report=["']1["']|tpt-methodology-pack-v1/i.test(html)) {
       return true;
     }
@@ -211,7 +254,7 @@
         key,
         libraryID: libDesc.libraryID,
         itemType,
-        title: safeGetField(item, "title") || String(item.attachmentFilename || key),
+        title: safeGetField(item, "title") || safeAttachmentFilename(item) || key,
         DOI: safeGetField(item, "DOI"),
         date: safeGetField(item, "date"),
         publicationTitle: pubTitle,
@@ -228,10 +271,7 @@
   function serializeAttachmentItem(att, parentKey, zotero) {
     const libDesc = resolveLibraryDescriptor(att.libraryID, zotero);
     const key = String(att.key || "").trim();
-    const filename =
-      typeof att.attachmentFilename === "string"
-        ? att.attachmentFilename
-        : safeGetField(att, "title") || key;
+    const filename = safeAttachmentFilename(att) || safeGetField(att, "title") || key;
     return {
       key,
       library: makeLibraryHeader(libDesc),
@@ -242,7 +282,7 @@
         parentItem: parentKey || undefined,
         title: safeGetField(att, "title") || filename,
         filename,
-        contentType: String(att.attachmentContentType || att.contentType || ""),
+        contentType: safeAttachmentContentType(att),
         deleted: Boolean(att.deleted),
       },
     };
@@ -275,7 +315,7 @@
   function serializeNoteItem(note, parentKey, zotero, keyOverride = "") {
     const libDesc = resolveLibraryDescriptor(note.libraryID, zotero);
     const key = String(keyOverride || note.key || "").trim();
-    const html = typeof note.getNote === "function" ? String(note.getNote() || "") : String(note.note || "");
+    const html = safeGetNoteHtml(note);
     return {
       key,
       library: makeLibraryHeader(libDesc),
@@ -401,10 +441,15 @@
       if (!att || att.deleted) return;
       const attRec = serializeAttachmentItem(att, parentKey, zotero);
       pushUnique(attRec);
-      const isPdf =
-        (typeof att.isPDFAttachment === "function" && att.isPDFAttachment()) ||
-        /pdf/i.test(String(att.attachmentContentType || att.contentType || "")) ||
-        /\.pdf$/i.test(String(att.attachmentFilename || ""));
+      let isPdf = false;
+      try {
+        if (typeof att.isPDFAttachment === "function" && att.isPDFAttachment()) isPdf = true;
+      } catch (_) {}
+      if (!isPdf) {
+        isPdf =
+          /pdf/i.test(safeAttachmentContentType(att)) ||
+          /\.pdf$/i.test(safeAttachmentFilename(att));
+      }
       if (isPdf) stats.pdfCount++;
 
       let anns = [];
@@ -467,7 +512,7 @@
     // Standalone coded Zotero notes (synthesizing a document parent so Core harvests colored spans)
     for (const note of standaloneNotes.values()) {
       const libDesc = resolveLibraryDescriptor(note.libraryID, zotero);
-      const html = typeof note.getNote === "function" ? String(note.getNote() || "") : String(note.note || "");
+      const html = safeGetNoteHtml(note);
       const plain = stripHtmlSimple(html);
       const title = plain.split(/[.!?\n]/)[0].slice(0, 96).trim() || `Standalone Note (${note.key})`;
       const synthParent = {
@@ -1239,6 +1284,7 @@
     parseGroupStandardPin,
     compareGroupStandardPalette,
     resolveLibraryDescriptor,
+    safeAttachmentFilename,
     extractCitekey,
     extractCreators,
     extractRelations,

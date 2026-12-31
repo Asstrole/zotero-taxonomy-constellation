@@ -188,11 +188,20 @@
   min-width: 0;
 }
 
-/* Views ⌄ Dropdown Menu (4 Presets matching Obsidian Bases Views) */
+/* Views ⌄, Sort ⌄ & Export ▾ Dropdown Menus */
 .tct-zmat-views-wrap,
-.tct-zmat-export-wrap {
+.tct-zmat-export-wrap,
+.tct-zmat-sort-wrap {
   position: relative;
   display: inline-flex;
+}
+
+.tct-zmat-console-bar .tct-scope-trigger {
+  height: 27px;
+  padding: 0 9px;
+  border-radius: 5.5px;
+  max-width: 310px;
+  white-space: nowrap;
 }
 
 .tct-zmat-views-btn {
@@ -240,10 +249,11 @@
   gap: 3px;
 }
 
-.tct-zmat-export-wrap .tct-zmat-pop-menu {
+.tct-zmat-export-wrap .tct-zmat-pop-menu,
+.tct-zmat-sort-wrap .tct-zmat-pop-menu {
   left: auto;
   right: 0;
-  min-width: 235px;
+  min-width: 245px;
 }
 
 .tct-matrix-win-root[data-theme="light"] .tct-zmat-pop-menu {
@@ -300,9 +310,12 @@
   color: var(--tct-muted);
 }
 
-.tct-zmat-sort-select {
+.tct-zmat-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   height: 27px;
-  padding: 0 8px;
+  padding: 0 9px;
   border-radius: 5.5px;
   border: 1px solid var(--tct-border);
   background: var(--tct-surface-2);
@@ -310,6 +323,11 @@
   font-size: 11.3px;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
+}
+
+.tct-zmat-sort-btn:hover {
+  border-color: rgba(167, 139, 250, 0.48);
 }
 
 .tct-zmat-search {

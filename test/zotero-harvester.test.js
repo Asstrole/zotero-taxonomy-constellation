@@ -419,3 +419,60 @@ test("v1.1.0 group capability matrix, harvest libraryCaps, and #group-methodolog
   assert.equal(reg.getEgoNeighbors("WORK1KEY").length, 1);
   assert.equal(reg.focusPaper("WORK1KEY"), true);
 });
+
+test("Cross-OS Windows linked-file attachment paths (C:\\... throwing PathUtils.filename NS_ERROR_FILE_UNRECOGNIZED_PATH) harvest cleanly without aborting Synthesis Matrix or Constellation", async () => {
+  const { zotero, work1, work2 } = makeMockZoteroDb();
+  const winLinkedAtt = {
+    id: 7771,
+    key: "WINLINK1",
+    libraryID: 1,
+    parentItemID: work1.id,
+    itemType: "attachment",
+    attachmentPath: "D:\\Research_Archive\\Lab_Corpus\\Supplemental_Table.xlsx",
+    attachmentContentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    deleted: false,
+    isAttachment: () => true,
+    isAnnotation: () => false,
+    isNote: () => false,
+    isPDFAttachment: () => false,
+    getField: (f) => (f === "title" ? "" : ""),
+    getTags: () => [],
+    getAnnotations: () => [],
+  };
+  Object.defineProperty(winLinkedAtt, "attachmentFilename", {
+    get() {
+      throw new Error("PathUtils.filename: Could not initialize path: NS_ERROR_FILE_UNRECOGNIZED_PATH");
+    },
+  });
+
+  assert.equal(Harvester.safeAttachmentFilename(winLinkedAtt), "Supplemental_Table.xlsx");
+
+  const origGetAsync = zotero.Items.getAsync;
+  zotero.Items.getAsync = async (ids) => {
+    if (Array.isArray(ids)) {
+      const base = await origGetAsync(ids.filter((x) => x !== 7771));
+      return ids.includes(7771) ? [...base, winLinkedAtt] : base;
+    }
+    if (ids === 7771) return winLinkedAtt;
+    return origGetAsync(ids);
+  };
+  const origGetAtts = work1.getAttachments;
+  work1.getAttachments = () => [...(origGetAtts ? origGetAtts() : []), 7771];
+
+  const col = {
+    id: 26,
+    key: "LABCOL01",
+    libraryID: 1,
+    name: "Lab_Synthesis_Corpus",
+    getChildItems: () => [work1, work2],
+    getChildCollections: () => [],
+  };
+  const bundle = await Harvester.harvestZoteroScope(
+    { kind: "collection", collection: col, recursive: true },
+    { zotero, core: Core }
+  );
+  assert.equal(bundle.isDemo, false);
+  assert.ok(bundle.corpus.sources.length >= 2, "Collection harvests all works despite Windows B:\\ linked attachment");
+  const rows = Core.buildSynthesisMatrixRowsFromCorpus(bundle.corpus, bundle.offlineGraph);
+  assert.ok(rows.length >= 2, "Synthesis Matrix rows build cleanly after cross-OS harvest");
+});

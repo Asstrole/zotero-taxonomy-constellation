@@ -68,6 +68,8 @@
     } catch (_) {}
   }
 
+  let _matBentoGradSeq = 0;
+
   function mountMatrixBentoLogo(hostEl, theme = "dark", width = 76, height = 46) {
     if (!hostEl) return;
     clearEl(hostEl);
@@ -76,7 +78,7 @@
     const bgStroke = isLight ? "#CBD5E1" : "#24324A";
     const cardFill = isLight ? "#FFFFFF" : "#111827";
     const cardStroke = isLight ? "#CBD5E1" : "#1F2937";
-    const gid = `tct-mat-bento-${isLight ? "light" : "dark"}`;
+    const gid = `tct-mat-bento-${isLight ? "light" : "dark"}-${++_matBentoGradSeq}`;
     const sw = ["#FFD400", "#5FB236", "#2EA8E5", "#A28AE5", "#E56EEE"]
       .map((hex, idx) => `<rect x="${(44.5 + idx * 5.0).toFixed(1)}" y="29.5" width="3.8" height="7" rx="1.2" fill="${hex}"/>`)
       .join("");
@@ -109,6 +111,16 @@
     { id: "methodology", label: "Methodological Breakdown", sub: "Study Design Distribution, Sample N, Methods (S6) & Cautions", columnMode: "methodology", rowFilter: "all", sortMode: "design" },
   ];
 
+  const SORT_OPTIONS = [
+    ["default", "↑↓ Sort: Corpus Order", "Preserve active Zotero collection or selection order"],
+    ["coded", "↑↓ Sort: Coded Passages", "Highest taxonomy-coded passage density first"],
+    ["gaps", "↑↓ Sort: Open Gaps & Mavericks", "Unresolved Slot-7 knowledge gaps and structural mavericks first"],
+    ["design", "↑↓ Sort: Study Design & Sample N", "Group by methodological design paradigm and sample size"],
+    ["year_desc", "↑↓ Sort: Year (Newest → Oldest)", "Reverse-chronological publication order"],
+    ["year_asc", "↑↓ Sort: Year (Oldest → Newest)", "Chronological lineage order"],
+    ["title", "↑↓ Sort: Source Title (A → Z)", "Alphabetical by work title"],
+  ];
+
   let io = null;
   let api = null;
   let Core = null;
@@ -126,8 +138,10 @@
   let viewsMenuEl = null;
   let exportWrapEl = null;
   let exportMenuEl = null;
-  let recursiveCheckEl = null;
-  let sortSelectEl = null;
+  let sortWrapEl = null;
+  let sortBtnEl = null;
+  let sortMenuEl = null;
+  let recursiveRockerEl = null;
   let searchInputEl = null;
 
   let unsubSuite = null;
@@ -157,6 +171,7 @@
     fieldOverrides: {},
     selectedCell: null,
     inspectorTabs: [],
+    harvestError: "",
   };
 
   function showToast(msg, ms = 3200) {
@@ -189,6 +204,42 @@
     if (scopeSelectEl) scopeSelectEl.setAttribute("aria-expanded", "false");
     if (viewsMenuEl) viewsMenuEl.classList.add("is-hidden");
     if (exportMenuEl) exportMenuEl.classList.add("is-hidden");
+    if (sortMenuEl) sortMenuEl.classList.add("is-hidden");
+    if (sortBtnEl) sortBtnEl.setAttribute("aria-expanded", "false");
+  }
+
+  function updateSortButtonLabel() {
+    if (!sortBtnEl) return;
+    const hit = SORT_OPTIONS.find(([val]) => val === state.sortMode) || SORT_OPTIONS[0];
+    sortBtnEl.textContent = `${hit[1]} ⌄`;
+  }
+
+  function renderSortMenu() {
+    if (!sortMenuEl) return;
+    clearEl(sortMenuEl);
+    for (const [val, lbl, sub] of SORT_OPTIONS) {
+      const isAct = state.sortMode === val;
+      const item = h("button", { type: "button", cls: `tct-zmat-pop-item${isAct ? " is-active" : ""}` });
+      item.appendChild(h("span", { cls: "tct-zmat-pop-title" }, lbl));
+      item.appendChild(h("span", { cls: "tct-zmat-pop-sub" }, sub));
+      item.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        state.sortMode = val;
+        updateSortButtonLabel();
+        closeFloatingMenus();
+        renderMatrixBody();
+      });
+      sortMenuEl.appendChild(item);
+    }
+  }
+
+  function syncRecursiveRockerUi() {
+    if (!recursiveRockerEl) return;
+    const on = Boolean(state.recursive);
+    recursiveRockerEl.classList.toggle("is-on", on);
+    recursiveRockerEl.setAttribute("aria-pressed", on ? "true" : "false");
+    const stEl = recursiveRockerEl.querySelector(".tct-bases-rocker-state");
+    if (stEl) stEl.textContent = on ? "ON" : "OFF";
   }
 
   function applyTheme(nextTheme) {
@@ -372,9 +423,9 @@
         "aria-haspopup": "listbox",
         "aria-expanded": "false",
         title: "Choose Zotero corpus scope (Demo, Selected Items, Personal/Shared Group Collections, Saved Searches, or Library)",
-      },
-      "🧪 60-Second CC-BY Demo Corpus (8 Papers)"
+      }
     );
+    updateScopeTriggerLabel("Harvesting Zotero scope…");
     scopeMenuEl = h("div", { id: "tct-matrix-scope-menu", cls: "tct-scope-menu is-hidden", role: "listbox" });
     scopeSelectEl.addEventListener("click", (ev) => {
       ev.stopPropagation();
@@ -389,17 +440,25 @@
     scopePickerWrapEl.append(scopeSelectEl, scopeMenuEl);
     cLeft.appendChild(scopePickerWrapEl);
 
-    const recLbl = h("label", { cls: "tct-check-inline", title: "Include subcollections when harvesting a Zotero Collection" });
-    recursiveCheckEl = h("input", { id: "tct-matrix-recursive-cb", type: "checkbox", checked: state.recursive });
-    recursiveCheckEl.addEventListener("change", () => {
-      state.recursive = Boolean(recursiveCheckEl.checked);
+    recursiveRockerEl = h("button", {
+      id: "tct-matrix-recursive-cb",
+      type: "button",
+      cls: `tct-bases-rocker${state.recursive ? " is-on" : ""}`,
+      "aria-pressed": state.recursive ? "true" : "false",
+      title: "Include subcollections when harvesting a Zotero Collection",
+    });
+    recursiveRockerEl.appendChild(h("span", { cls: "tct-bases-rocker-led" }));
+    recursiveRockerEl.appendChild(h("span", {}, "Subcollections"));
+    recursiveRockerEl.appendChild(h("span", { cls: "tct-bases-rocker-state" }, state.recursive ? "ON" : "OFF"));
+    recursiveRockerEl.addEventListener("click", () => {
+      state.recursive = !state.recursive;
+      syncRecursiveRockerUi();
       api.setPref("recursiveSubcollections", state.recursive);
       if (state.currentScope && state.currentScope.kind === "collection") {
         void loadScope(Object.assign({}, state.currentScope, { recursive: state.recursive }));
       }
     });
-    recLbl.append(recursiveCheckEl, "Subcollections");
-    cLeft.appendChild(recLbl);
+    cLeft.appendChild(recursiveRockerEl);
 
     const refreshBtn = h(
       "button",
@@ -415,25 +474,32 @@
     cLeft.appendChild(refreshBtn);
 
     const cRight = h("div", { cls: "tct-zmat-console-right" });
-    sortSelectEl = h("select", { id: "tct-matrix-sort", cls: "tct-zmat-sort-select", title: "Sort Synthesis Matrix rows" });
-    for (const [val, lbl] of [
-      ["default", "↑↓ Sort: Corpus Order"],
-      ["coded", "↑↓ Sort: Coded Passages"],
-      ["gaps", "↑↓ Sort: Open Gaps & Mavericks"],
-      ["design", "↑↓ Sort: Study Design & Sample N"],
-      ["year_desc", "↑↓ Sort: Year (Newest → Oldest)"],
-      ["year_asc", "↑↓ Sort: Year (Oldest → Newest)"],
-      ["title", "↑↓ Sort: Source Title (A → Z)"],
-    ]) {
-      const opt = h("option", { value: val }, lbl);
-      if (val === state.sortMode) opt.selected = true;
-      sortSelectEl.appendChild(opt);
-    }
-    sortSelectEl.addEventListener("change", () => {
-      state.sortMode = String(sortSelectEl.value || "default");
-      renderMatrixBody();
+    sortWrapEl = h("div", { cls: "tct-zmat-sort-wrap" });
+    sortBtnEl = h(
+      "button",
+      {
+        id: "tct-matrix-sort",
+        cls: "tct-zmat-sort-btn",
+        type: "button",
+        "aria-haspopup": "menu",
+        "aria-expanded": "false",
+        title: "Sort Synthesis Matrix rows",
+      }
+    );
+    updateSortButtonLabel();
+    sortMenuEl = h("div", { id: "tct-matrix-sort-menu", cls: "tct-zmat-pop-menu is-hidden", role: "menu" });
+    sortBtnEl.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const willOpen = sortMenuEl.classList.contains("is-hidden");
+      closeFloatingMenus();
+      if (willOpen) {
+        renderSortMenu();
+        sortMenuEl.classList.remove("is-hidden");
+        sortBtnEl.setAttribute("aria-expanded", "true");
+      }
     });
-    cRight.appendChild(sortSelectEl);
+    sortWrapEl.append(sortBtnEl, sortMenuEl);
+    cRight.appendChild(sortWrapEl);
 
     searchInputEl = h("input", {
       id: "tct-matrix-search",
@@ -460,6 +526,7 @@
       if (scopePickerWrapEl && scopePickerWrapEl.contains(t)) return;
       if (viewsWrapEl && viewsWrapEl.contains(t)) return;
       if (exportWrapEl && exportWrapEl.contains(t)) return;
+      if (sortWrapEl && sortWrapEl.contains(t)) return;
       closeFloatingMenus();
     };
     document.addEventListener("click", onDocClickMenus);
@@ -479,7 +546,7 @@
         state.columnMode = vp.columnMode;
         state.rowFilter = vp.rowFilter;
         state.sortMode = vp.sortMode;
-        if (sortSelectEl) sortSelectEl.value = state.sortMode;
+        updateSortButtonLabel();
         closeFloatingMenus();
         renderMatrixBody();
       });
@@ -561,6 +628,7 @@
     if (!api || !Core) return;
     const req = scopeReq && typeof scopeReq === "object" ? scopeReq : { kind: "demo" };
     state.currentScope = req;
+    state.harvestError = "";
     try {
       const bundle = await api.harvestScope(req);
       state.isDemo = Boolean(bundle && bundle.isDemo);
@@ -583,6 +651,10 @@
       if (state.isDemo) {
         scopeSelectValue = "demo";
         updateScopeTriggerLabel("🧪 60-Second CC-BY Demo Corpus (8 Papers)");
+      } else if (req.kind === "collection" && (req.collectionID != null || (req.collection && req.collection.id != null))) {
+        const cid = req.collectionID != null ? req.collectionID : req.collection.id;
+        scopeSelectValue = `col:${cid}`;
+        updateScopeTriggerLabel(`📂 ${(state.corpus && state.corpus.scopeLabel) || "Collection"}`);
       } else if (state.corpus && state.corpus.scopeLabel) {
         updateScopeTriggerLabel(`📂 ${state.corpus.scopeLabel}`);
       }
@@ -591,7 +663,18 @@
       }
       renderMatrixBody();
     } catch (err) {
-      showToast(`Could not harvest scope: ${(err && err.message) || err}`, 4500);
+      const errMsg = String((err && err.message) || err || "Unknown harvest error");
+      state.harvestError = errMsg;
+      if (!state.corpus) {
+        const fallbackScopeName =
+          (req && req.collection && req.collection.name) ||
+          (req && req.label) ||
+          (req && req.kind) ||
+          "Scope";
+        updateScopeTriggerLabel(`⚠️ ${fallbackScopeName}`);
+      }
+      showToast(`Could not harvest scope: ${errMsg}`, 4500);
+      renderMatrixBody();
     }
   }
 
@@ -703,9 +786,22 @@
     }
 
     if (!state.corpus) {
-      scrollHostEl.appendChild(
-        h("div", { cls: "tct-bases-empty-card" }, h("span", { cls: "tct-bases-empty-txt" }, "Harvesting Zotero corpus…"))
+      const emptyCard = h("div", { cls: "tct-bases-empty-card" });
+      emptyCard.appendChild(
+        h(
+          "span",
+          { cls: "tct-bases-empty-txt" },
+          state.harvestError
+            ? `Could not harvest Zotero scope (${state.harvestError}). Choose another collection above or load the 8-Paper Starter Demo Corpus.`
+            : "Harvesting Zotero corpus…"
+        )
       );
+      if (state.harvestError) {
+        const demoBtn = h("button", { type: "button", cls: "tct-bases-act-btn is-violet" }, "🧪 Load 8-Paper Demo Corpus");
+        demoBtn.addEventListener("click", () => void loadScope({ kind: "demo" }));
+        emptyCard.appendChild(demoBtn);
+      }
+      scrollHostEl.appendChild(emptyCard);
       return;
     }
 

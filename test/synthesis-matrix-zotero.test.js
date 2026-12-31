@@ -231,6 +231,8 @@ test("Static XHTML, CSS & JS hygiene on synthesis-matrix.* and constellation.*",
     assert.equal(/\.(?:innerHTML|outerHTML)\s*=/.test(js), false, `${jsName} must contain 0 innerHTML/outerHTML assignments`);
     assert.equal(js.includes("\u{1F338}"), false, `${jsName} must contain 0 U+1F338`);
   }
+  const matJs = fs.readFileSync(path.join(contentDir, "synthesis-matrix.js"), "utf8");
+  assert.equal(/h\(\s*["']select["']/.test(matJs), false, "synthesis-matrix.js must use custom Avionics popovers instead of native <select> on Wayland");
 });
 
 test("B7-S2-C01 & Part B: openAtomInZoteroReader calibrates printed journal pageLabel (588 in 565-592) to physical pageIndex 23 and supports openInWindow + openSourceNoteInZotero", async () => {

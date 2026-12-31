@@ -2,6 +2,10 @@
 
 All notable changes to **Taxonomy Constellation for Zotero 7–10** (`zotero-taxonomy-constellation@asstrole`) are documented in this file.
 
+## [1.6.10] - 2026-12-31
+
+- Harden cross-OS Windows linked-file attachment harvesting against Zotero 11 PathUtils.filename NS_ERROR_FILE_UNRECOGNIZED_PATH throws, replace native Wayland <select> sort control with a custom Dark/Light Avionics Sort popover, upgrade Subcollections to an Avionics LED rocker, and enforce single-line Scope trigger truncation.
+
 ## [1.6.9] - 2026-12-31
 
 - New standalone native Zotero 5-Lens Synthesis Matrix workspace (live 2-way #tier/*, #prisma/*, #stance/* tag persistence, Readiness SVG gauge, .md/.csv/.base export, printed-journal page-offset PDF jumps, Dual-Open Passage Inspector) plus Constellation Avionics overhaul (collision-free labels, staggered Timeline Lightbox, 3-era Drift, persistent drawer tabs, Dual-Open quote cards, live Dark/Light watcher).
