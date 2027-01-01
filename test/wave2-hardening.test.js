@@ -252,3 +252,18 @@ test("W2-FA-37, W2-FA-47, W2-FA-71, W2-ZP-13: Dialectical Pair dc:relation links
   // 3. W2-FA-71: file picker returns null cleanly when window is null
   assert.equal(await tc.api.importStandaloneObjectivesViaPicker(null), null);
 });
+
+test("In-suite Zotero synthesis-matrix Studio Guide (api._rev >= 5) exposes 4 tabs, Dark/Light SVGs, and 41-module catalog", () => {
+  const PipeCore = require("../addon/content/pipeline-guide-core.js");
+  assert.ok(Number(PipeCore._rev) >= 5, "pipeline-guide-core _rev bumped to >= 5");
+  assert.equal(PipeCore.SUITE_COMPONENT_VISUAL_CATALOG.length, 41, "41 strictly in-suite components");
+  const spec = PipeCore.getStudioGuideSpec("synthesis-matrix");
+  assert.ok(spec && spec.id === "synthesis-matrix", "synthesis-matrix Studio Guide registered");
+  assert.equal(spec.tabs.length, 4, "synthesis-matrix Studio Guide has 4 tabs");
+  for (const t of spec.tabs) {
+    const svgDark = PipeCore.renderStudioGuideTabSVG("synthesis-matrix", t.id, "dark");
+    const svgLight = PipeCore.renderStudioGuideTabSVG("synthesis-matrix", t.id, "light");
+    assert.ok(svgDark.startsWith("<svg") && svgDark.endsWith("</svg>"), `dark SVG valid for ${t.id}`);
+    assert.ok(svgLight.startsWith("<svg") && svgLight.endsWith("</svg>"), `light SVG valid for ${t.id}`);
+  }
+});

@@ -2,6 +2,10 @@
 
 All notable changes to **Taxonomy Constellation for Zotero 7–10** (`zotero-taxonomy-constellation@asstrole`) are documented in this file.
 
+## [1.6.12] - 2027-01-01
+
+- Dedicated 4-tab in-suite Synthesis Matrix [?] Visual Studio Guide wired to Zotero's standalone Synthesis Matrix window, unit regression tests, and comprehensive 5-Lens Synthesis Matrix GitHub README documentation.
+
 ## [1.6.11] - 2027-01-01
 
 - 100% zero-<select>/<menulist> Zotero Avionics custom selectors across standalone 5-Lens Synthesis Matrix & Constellation Graph, 4-Archetype Avionics de-pilling, live Dark/Light overlay theme watcher, and 41-module in-suite Component Picker parity.

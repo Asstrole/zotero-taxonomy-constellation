@@ -363,10 +363,18 @@
       brandRight.appendChild(
         pgz.createGuideIconButton(document, {
           id: "tct-matrix-guide-btn",
-          title: "Open Layer 3 Synthesis Matrix & Constellation Visual Guide",
+          title: "Open 4-Tab Synthesis Matrix Visual Studio Guide",
           onClick: () => {
             if (typeof pgz.openStudioGuideDialog === "function") {
-              pgz.openStudioGuideDialog(document, "taxonomy-constellation");
+              pgz.openStudioGuideDialog(document, "synthesis-matrix", {
+                actions: [
+                  {
+                    label: "🌌 Constellation Graph Guide",
+                    closeOnClick: true,
+                    onClick: () => pgz.openStudioGuideDialog(document, "taxonomy-constellation"),
+                  },
+                ],
+              });
             }
           },
         })
